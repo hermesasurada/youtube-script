@@ -3,6 +3,7 @@
 2026-11-16 리팩토링 2단계에서 app.py에서 옮겨 왔다(동작 변경 없음).
 """
 import gzip
+import logging
 import os
 import re
 import lan_guard  # 로컬·Tailscale 외 접속 차단(2026-10-30)
@@ -14,6 +15,16 @@ app      = Flask(__name__)
 lan_guard.guard_flask(app)
 app.config['TEMPLATES_AUTO_RELOAD'] = True
 READER_FONT_DIR = os.path.expanduser("~/projects/hermes-reader-fonts")
+
+
+class _QuietHealthFilter(logging.Filter):
+    """포탈의 60초 간격 /health 폴링이 액세스 로그를 불리지 않도록 걸러낸다."""
+    def filter(self, record: logging.LogRecord) -> bool:
+        msg = record.getMessage()
+        return '"GET /health HTTP/' not in msg or ' 200 ' not in msg
+
+
+logging.getLogger("werkzeug").addFilter(_QuietHealthFilter())
 
 
 @app.get("/reader-fonts/<path:filename>")
@@ -50,6 +61,7 @@ app.jinja_env.globals["reader_font_v"] = _reader_font_version
 _LOOPBACK = {"127.0.0.1", "::1"}
 # 원격에서 허용되는 데이터 엔드포인트(이력 조회/요약/읽음/삭제). 페이지(/, /m)는 별도 처리.
 _REMOTE_DATA_ALLOWED = {
+    "/health",
     "/summary/note", "/summary/section",
     "/history", "/history/text", "/history/mark_read", "/history/item", "/summary/content",
     "/history/distill",   # 영상별 증류 포함/제외(원격에서도 조정 가능)
@@ -109,7 +121,7 @@ def _restrict_remote_access():
             or p.startswith("/channels")   # 채널 자동 모니터 조회/토글(모바일 원격 관리)
             or p.startswith("/queue/")     # 처리 큐 조회/추가/순서변경(원격 관리 허용)
             or p.startswith("/m/")
-            or p == "/collections" or p.startswith("/collection/")   # 영상 모음(2026-11-19, 폰에서도 본다)
+            or p == "/collections" or (p.startswith("/collection/") and not p.endswith("/public-render"))   # 영상 모음(2026-11-19, 폰에서도 본다; public-render는 로컬 전용)
             or p.startswith("/static/")
             or p.startswith("/reader-fonts/")  # 공용 본문 글꼴 — 빠지면 폰에서 글꼴이 전부 대체 글꼴로 나온다(2026-10-30)
             or p.startswith("/sframe/")

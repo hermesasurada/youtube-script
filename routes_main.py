@@ -8,14 +8,26 @@ import queue
 import threading
 import time
 import uuid
-from flask import Response, render_template, request, send_file
+from flask import Response, jsonify, render_template, request, send_file
 from yt_web import app
+import db
 import yt_core
 import yt_web
 import yt_jobs
 import yt_queue
 
 # ── Routes ────────────────────────────────────────────────────────────
+
+@app.route("/health")
+def health():
+    try:
+        db._conn().execute("SELECT 1").fetchone()
+    except Exception:
+        return jsonify({"ok": False}), 500
+    resp = jsonify({"ok": True})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
 
 @app.route("/")
 def index():

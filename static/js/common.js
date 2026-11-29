@@ -12,13 +12,48 @@
   let _markedConfigured = false;
   let _secondaryAssetsStarted = false;
 
+  function _safeHref(url) {
+    const s = String(url || '').trim();
+    if (!s) return '#';
+    if (/^(?:https?:\/\/|\/(?!\/)|#|\.\.?\/)/i.test(s)) return s;
+    return '#';
+  }
+
+  function _sanitizeHtml(html) {
+    if (!html) return '';
+    if (typeof document === 'undefined') {
+      return String(html)
+        .replace(/<\s*(script|iframe|object|embed|style|link|meta|base|svg|math|form)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
+        .replace(/<\s*(script|iframe|object|embed|style|link|meta|base|svg|math|form|input|button|textarea|select)\b[^>]*\/?>/gi, '')
+        .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+    }
+    const tpl = document.createElement('template');
+    tpl.innerHTML = html;
+    const blocked = 'script,iframe,object,embed,style,link,meta,base,svg,math,form,input,button,textarea,select';
+    tpl.content.querySelectorAll(blocked).forEach(el => el.remove());
+    tpl.content.querySelectorAll('*').forEach(el => {
+      for (const attr of [...el.attributes]) {
+        const name = attr.name.toLowerCase();
+        const val = (attr.value || '').trim();
+        if (name.startsWith('on') || name === 'srcdoc') {
+          el.removeAttribute(attr.name);
+        } else if (name === 'href' || name === 'src' || name === 'action' || name === 'formaction') {
+          if (val && !/^(?:https?:\/\/|\/(?!\/)|#|\.\.?\/)/i.test(val)) {
+            el.removeAttribute(attr.name);
+          }
+        }
+      }
+    });
+    return tpl.innerHTML;
+  }
+
   function _configureMarked() {
     if (_markedConfigured || !global.marked || typeof global.marked.use !== 'function') return;
     const renderer = new global.marked.Renderer();
     renderer.link = function (href, title, text) {
       const h = (typeof href === 'object') ? href.href : href;
       const t = (typeof href === 'object') ? (href.text || h) : (text || h);
-      return `<a href="${h}" target="_blank" rel="noopener noreferrer">${t}</a>`;
+      return `<a href="${attrEscape(_safeHref(h))}" target="_blank" rel="noopener noreferrer">${t}</a>`;
     };
     global.marked.use({ renderer, breaks: false, gfm: true });
     _markedConfigured = true;
@@ -190,7 +225,7 @@
         row1.push(`<span class="ys-chip ys-chip-dur ys-chip-stats" title="영상 길이 · 요약본 글자수 / 전사 원문 글자수">${stats.join(' · ')}</span>`);
       }
       const urlA = kv['URL'] && kv['URL'].querySelector('a');
-      if (urlA) row2.push(`<a class="ys-chip ys-chip-link" href="${urlA.href}" target="_blank" rel="noopener noreferrer">${compact ? 'YouTube' : 'YouTube에서 보기 ↗'}</a>`);
+      if (urlA) row2.push(`<a class="ys-chip ys-chip-link" href="${attrEscape(_safeHref(urlA.getAttribute('href')))}" target="_blank" rel="noopener noreferrer">${compact ? 'YouTube' : 'YouTube에서 보기 ↗'}</a>`);
       if (model) row2.push(`<span class="ys-chip ys-chip-model" data-model="${escapeHtml(model)}" title="이 요약을 생성한 LLM 모델">${_modelMarkHtml(model)}${escapeHtml(model)}</span>`);
       const chips = row1.concat(row2);
       if (chips.length) {
@@ -1129,7 +1164,7 @@
     let html;
     if (global.marked && typeof global.marked.parse === 'function') {
       html = _normalizeTermNotesHtml(
-        _decorateSummary(_decorateHeadings(global.marked.parse(src)), model, compress)
+        _decorateSummary(_decorateHeadings(_sanitizeHtml(global.marked.parse(src))), model, compress)
       );
     } else {
       html = '<pre>' + escapeHtml(src) + '</pre>';    // marked 미로딩 시 최소 폴백

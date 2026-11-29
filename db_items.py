@@ -188,7 +188,7 @@ def translation_candidates(limit: int = 40, since_ts: float | None = None) -> li
                 AND (t.status IS NULL OR t.status = 'processing'
                      OR (t.status = 'failed'
                          AND (t.error LIKE '%Connection%' OR t.error LIKE '%timeout%')
-                         AND t.updated_at < datetime('now', '-6 hours')))"""
+                         AND t.updated_at < datetime('now', 'localtime', '-6 hours')))"""
     args: list = []
     if since_ts is not None:
         sql += " AND i.indexed_at >= ?"

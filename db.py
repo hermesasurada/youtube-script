@@ -73,6 +73,8 @@ CREATE TABLE IF NOT EXISTS items (
 CREATE INDEX IF NOT EXISTS idx_items_date     ON items(date DESC);
 CREATE INDEX IF NOT EXISTS idx_items_uploader ON items(uploader);
 CREATE INDEX IF NOT EXISTS idx_items_date_stem ON items(date DESC, stem DESC);
+CREATE INDEX IF NOT EXISTS idx_items_yt_id    ON items(yt_id);
+CREATE INDEX IF NOT EXISTS idx_items_summary_path ON items(summary_path);
 
 CREATE VIRTUAL TABLE IF NOT EXISTS items_fts USING fts5(
     title, uploader, transcript, summary,

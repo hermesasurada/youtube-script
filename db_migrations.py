@@ -336,6 +336,13 @@ def _v27(c) -> None:
     c.execute("PRAGMA user_version = 27")
 
 
+def _v28(c) -> None:
+    # v28: items(yt_id), items(summary_path) 인덱스 추가 — 92MB items 전수 스캔 해소.
+    c.execute("CREATE INDEX IF NOT EXISTS idx_items_yt_id ON items(yt_id)")
+    c.execute("CREATE INDEX IF NOT EXISTS idx_items_summary_path ON items(summary_path)")
+    c.execute("PRAGMA user_version = 28")
+
+
 MIGRATIONS = [
     (1, _v1),
     (2, _v2),
@@ -363,4 +370,5 @@ MIGRATIONS = [
     (25, _v25),
     (26, _v26),
     (27, _v27),
+    (28, _v28),
 ]
