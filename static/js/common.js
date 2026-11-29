@@ -1055,6 +1055,36 @@
       if (head) observer.observe(head);
       _stickySectionObservers.set(rootEl, observer);
     }
+    _stickyRoots.add(rootEl);
+    _ensureStickyLeaveWatch();
+  }
+
+  // 지나간 고정 소제목은 다음 소제목에 밀려 나갈 때까지 기다리지 않고 미리 숨긴다(2026-11-29 사용자 지시).
+  // 고정 중인 h3 아래로 남은 섹션 높이가 '소제목 높이 + 24px'보다 작아지면 흐려서 감추고, 되돌아오면 다시 보인다.
+  const _stickyRoots = new Set();
+  let _stickyLeaveBound = false, _stickyLeaveQueued = false;
+  function _syncStickyLeave() {
+    _stickyLeaveQueued = false;
+    _stickyRoots.forEach(root => {
+      if (!root.isConnected) { _stickyRoots.delete(root); return; }
+      root.querySelectorAll(':scope > .sum-topic-section > h3').forEach(h3 => {
+        const s = h3.parentElement.getBoundingClientRect();
+        const h = h3.getBoundingClientRect();
+        const stuck = h.top - s.top > 1;                       // 제자리에 있는 소제목은 건드리지 않는다
+        h3.classList.toggle('sum-topic-leaving', stuck && s.bottom - h.bottom < h.height + 24);
+      });
+    });
+  }
+  function _ensureStickyLeaveWatch() {
+    if (_stickyLeaveBound || typeof document === 'undefined') return;
+    _stickyLeaveBound = true;
+    const queue = () => {
+      if (_stickyLeaveQueued) return;
+      _stickyLeaveQueued = true;
+      requestAnimationFrame(_syncStickyLeave);
+    };
+    document.addEventListener('scroll', queue, { capture: true, passive: true });   // 창·팝업·몰입 본문 스크롤 모두
+    global.addEventListener('resize', queue, { passive: true });
   }
 
   /**
@@ -2395,7 +2425,8 @@ a.ys-chip-link:hover{filter:brightness(1.12);text-decoration:none;}
 .sum-md h3,.md-body h3,.markdown h3{display:flex;align-items:center;gap:.5em;background:linear-gradient(90deg,var(--highlight-soft,rgba(99,102,241,.1)),transparent 88%);border-left:3px solid var(--highlight,var(--accent,#6366f1));padding:.5rem .8rem;border-radius: 2px;margin:1.7rem 0 .75rem;}
 /* 뷰어에서 JS가 h3별로 만든 경계 안에서만 소제목을 고정한다. */
 .sum-topic-section{display:flow-root;min-width:0;}
-.sum-topic-section>h3{position:sticky;top:calc(var(--sum-topic-sticky-top,0px) + 8px);z-index:5;background:linear-gradient(90deg,var(--highlight-soft,rgba(99,102,241,.1)),transparent 88%),var(--sum-topic-sticky-bg,var(--surface,#fff));box-shadow:0 -8px 0 var(--sum-topic-sticky-bg,var(--surface,#fff)),0 8px 10px -12px rgba(0,0,0,.45);}
+.sum-topic-section>h3{position:sticky;top:calc(var(--sum-topic-sticky-top,0px) + 8px);z-index:5;background:linear-gradient(90deg,var(--highlight-soft,rgba(99,102,241,.1)),transparent 88%),var(--sum-topic-sticky-bg,var(--surface,#fff));box-shadow:0 -8px 0 var(--sum-topic-sticky-bg,var(--surface,#fff)),0 8px 10px -12px rgba(0,0,0,.45);transition:opacity .15s ease;}
+.sum-topic-section>h3.sum-topic-leaving{opacity:0;pointer-events:none;}
 /* 구간 수정 버튼 — 메모 상자 안에서는 .summary-memo button 모양(메모 버튼과 나란히)을 따르고 글자만 흐리게. */
 .sec-edit-btn{flex:none;cursor:pointer;color:var(--muted,#8a8f95) !important;}
 h3 > .sec-edit-btn{margin-left:auto;padding:0 .42em;border:0;border-radius:5px;background:none;font-size:.8em;line-height:1.6;opacity:.55;}
