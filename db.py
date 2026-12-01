@@ -284,6 +284,8 @@ from db_terms import (  # noqa: E402,F401
     remove_term_exclusion,
     _senses_of,
     term_exclusion_senses,
+    shared_term_exclusions,
+    effective_term_exclusions,
     set_term_exclusion_senses,
     term_sense_checks,
     set_term_sense_check,

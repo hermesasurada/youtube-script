@@ -111,7 +111,7 @@ def _ask(user: str, term: str) -> str | None:
 
 def pending(text: str, excl: dict | None = None, checks: dict | None = None) -> list[tuple[str, str, str]]:
     """이 요약에서 아직 판정이 없는 (용어 키, 용어, 설명문). 뜻이 기록된 제외 용어만 대상."""
-    excl = db.term_exclusion_senses() if excl is None else excl
+    excl = db.effective_term_exclusions() if excl is None else excl   # 통합 제외 포함(2026-12-02)
     checks = db.term_sense_checks() if checks is None else checks
     out, seen = [], set()
     for label, definition in notes_in(text):
@@ -129,7 +129,7 @@ def pending(text: str, excl: dict | None = None, checks: dict | None = None) -> 
 
 def check_texts(texts, log=None) -> int:
     """여러 요약 원문의 미판정 각주를 판정해 캐시에 넣는다. 판정한 수."""
-    excl = db.term_exclusion_senses()
+    excl = db.effective_term_exclusions()
     checks = db.term_sense_checks()
     done = 0
     for text in texts:

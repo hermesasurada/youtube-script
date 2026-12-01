@@ -636,7 +636,7 @@ _SENSE_PROMPT_CHARS = 40     # 프롬프트에 싣는 뜻 길이 상한 — 뜻�
 def _term_exclusions_for_prompt() -> list:
     """프롬프트용 제외 목록: 뜻이 기록된 용어는 (용어, [뜻…]), 아니면 용어 문자열."""
     out = []
-    for info in db.term_exclusion_senses().values():
+    for info in db.effective_term_exclusions().values():     # yt 목록 + 다른 서비스에서 뺀 용어·다른 표기(2026-12-02)
         out.append((info["term"], info["senses"]) if info["senses"] else info["term"])
     return out
 
@@ -679,12 +679,14 @@ def _inject_term_exclusions(prompt: str, terms: list) -> str:
 
 
 def _term_exclusion_state() -> dict:
-    """terms = 제외 용어 표시명, senses = 용어별 뜻(칩 툴팁), keep = 뜻이 달라 남길 각주 키
+    """terms = 제외 용어 표시명, senses = 용어별 뜻(칩 툴팁), shared = 통합 제외로 딸려 온 용어, keep = 뜻이 달라 남길 각주 키
     ('용어 키\x01설명 키', common.js `_defKey`와 같은 규칙). 판정이 없는 각주는 예전처럼 뺀다."""
     try:
         excl = db.term_exclusion_senses()
         return {"terms": [v["term"] for v in excl.values()],
                 "senses": {v["term"]: v["senses"] for v in excl.values() if v["senses"]},
+                # 다른 서비스에서 뺀 용어·뺀 용어의 다른 표기 — 화면은 똑같이 빼되 칩(지우기)에는 올리지 않는다
+                "shared": [v["term"] for v in db.shared_term_exclusions().values()],
                 "keep": term_senses.kept_keys()}
     except Exception:  # noqa: BLE001 — 뜻 정보가 깨져도 표기 목록은 돌려준다
         return {"terms": db.list_term_exclusions()}

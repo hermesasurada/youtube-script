@@ -529,6 +529,29 @@ def test_term_exclusions_db_roundtrip(tmp_path, monkeypatch):
     db._local.c = None
 
 
+def test_shared_term_exclusions_join_prompt_and_screen(tmp_path, monkeypatch):
+    """통합 제외(2026-12-02): 다른 서비스에서 뺀 용어·뺀 용어의 다른 표기를 프롬프트·판정·화면에 합치고 칩에는 올리지 않는다."""
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "t.db"))
+    db._local.c = None
+    db.init()
+    db.add_term_exclusion("hyperscaler", "초대형 클라우드 사업자")
+    monkeypatch.setattr(db, "shared_term_exclusions", lambda: {
+        "하이퍼스케일러": {"term": "하이퍼스케일러", "senses": ["초대형 클라우드 사업자"]},
+        "sox": {"term": "SOX", "senses": []}})
+    eff = db.effective_term_exclusions()
+    assert set(eff) == {"hyperscaler", "하이퍼스케일러", "sox"}
+    prompt = yt_summary._inject_term_exclusions("규칙\n{transcript}", yt_summary._term_exclusions_for_prompt())
+    assert "SOX" in prompt and "하이퍼스케일러(초대형 클라우드 사업자)" in prompt
+    state = yt_summary._term_exclusion_state()
+    assert state["terms"] == ["hyperscaler"] and state["shared"] == ["하이퍼스케일러", "SOX"]
+    note = '<p class="term-note">* <strong>하이퍼스케일러</strong> — 대규모 데이터센터 운영사</p>'
+    assert [p[0] for p in term_senses.pending(note)] == ["하이퍼스케일러"]      # 뜻 판정 대상에도 든다
+    db._local.c = None
+    common_js = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static/js/common.js"),
+                     encoding="utf-8").read()
+    assert "((d && d.shared) || []).forEach" in common_js
+
+
 def test_term_exclusions_route_and_prompt_injection(monkeypatch):
     """/terms/excluded GET·POST·DELETE, 그리고 요약 프롬프트에 제외 목록이 심긴다."""
     store = []
@@ -539,7 +562,7 @@ def test_term_exclusions_route_and_prompt_injection(monkeypatch):
     monkeypatch.setattr(db, "add_term_exclusion", lambda t: (store.append(t) or True) if t not in store else False)
     monkeypatch.setattr(db, "remove_term_exclusion", lambda t: (store.remove(t) or True) if t in store else False)
     c = app.app.test_client()
-    assert c.get("/terms/excluded").get_json() == {"terms": [], "senses": {}, "keep": []}
+    assert c.get("/terms/excluded").get_json() == {"terms": [], "senses": {}, "shared": [], "keep": []}
     r = c.post("/terms/excluded", json={"term": "크롤링"}).get_json()
     assert r["added"] is True and r["terms"] == ["크롤링"]
     assert c.post("/terms/excluded", json={"term": "  "}).status_code == 400

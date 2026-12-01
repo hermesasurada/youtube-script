@@ -7,6 +7,8 @@ import os
 # 실 DB(~/.hermes/data/llm_calls.db) 보호: 테스트 중 mock된 LLM 호출이 이력을 남기지 않게 한다.
 # 배선 테스트는 monkeypatch로 HERMES_LLM_LOG_DB(임시)와 HERMES_LLM_LOG_DISABLED=""를 켠다.
 os.environ.setdefault("HERMES_LLM_LOG_DISABLED", "1")
+# 공용 용어집의 통합 제외(db.shared_term_exclusions)가 운영 DB를 읽지 않게 — 없는 파일이면 빈 목록이 온다
+os.environ.setdefault("HERMES_TERM_GLOSSARY_DB", "/nonexistent/yt-tests/term_glossary.db")
 import os
 import sys
 import tempfile

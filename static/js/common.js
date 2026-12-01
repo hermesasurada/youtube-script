@@ -332,6 +332,8 @@
     _termExcl.clear();
     _termKeep.clear();
     ((d && d.terms) || []).forEach(t => { const k = _normTerm(t); if (k) _termExcl.add(k); });
+    // 다른 서비스(wm·sa·td)에서 뺀 용어와 뺀 용어의 다른 표기(통합 제외, 2026-12-02) — 화면에서는 똑같이 뺀다
+    ((d && d.shared) || []).forEach(t => { const k = _normTerm(t); if (k) _termExcl.add(k); });
     ((d && d.keep) || []).forEach(k => _termKeep.add(k));
     _termSenses = (d && d.senses) || {};
   }

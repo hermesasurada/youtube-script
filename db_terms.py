@@ -98,6 +98,47 @@ def term_exclusion_senses() -> dict[str, dict]:
             for r in db._conn().execute("SELECT key, term, senses FROM term_exclusions ORDER BY rowid")}
 
 
+_shared_cache: dict = {"at": 0.0, "rows": {}}
+_SHARED_TTL = 60.0
+
+
+def shared_term_exclusions() -> dict[str, dict]:
+    """다른 서비스(wm ✕·sa·td ✕)에서 뺀 용어와, 뺀 용어의 다른 표기(한글·영문·풀네임) — 공용 용어집의 통합 제외
+    (hermes-llm-log term_glossary.exclusion_view, 2026-12-02 사용자 지시 '제외를 한 곳에서'). 정규화 키 → {term, senses}.
+    yt 자체 목록(term_exclusions)에 이미 있는 표기는 뺀다. 60초 캐시, 못 읽으면 빈 dict(yt 목록만으로 돈다)."""
+    import time
+    now = time.monotonic()
+    if now - _shared_cache["at"] < _SHARED_TTL:
+        return dict(_shared_cache["rows"])
+    rows: dict[str, dict] = {}
+    try:
+        import os
+        import sys
+        lib = os.path.expanduser("~/projects/hermes-llm-log")
+        if lib not in sys.path:
+            sys.path.append(lib)
+        import term_glossary
+        own = set(db.term_exclusion_senses())
+        for t in term_glossary.exclusion_view().get("terms") or []:
+            senses = [] if t.get("all") else [str(x) for x in (t.get("senses") or []) if str(x).strip()]
+            for form in t.get("forms") or [t.get("term")]:
+                key = db.normalize_term(str(form or ""))
+                if key and key not in own and key not in rows:
+                    rows[key] = {"term": str(form).strip(), "senses": senses}
+    except Exception:  # noqa: BLE001 — 통합 제외는 부가 기능
+        rows = {}
+    _shared_cache.update(at=now, rows=rows)
+    return dict(rows)
+
+
+def effective_term_exclusions() -> dict[str, dict]:
+    """각주를 실제로 빼는 목록 = yt 목록 + 통합 제외(shared_term_exclusions). 프롬프트·뜻 판정이 쓴다.
+    설정 탭 칩(지우기 가능)은 yt 목록(term_exclusion_senses)만 보인다 — 다른 서비스에서 뺀 것은 거기서 되돌린다."""
+    out = dict(db.shared_term_exclusions())
+    out.update(db.term_exclusion_senses())
+    return out
+
+
 def set_term_exclusion_senses(key: str, senses: list[str]) -> None:
     """일괄 채우기(term_senses --backfill)용 — 뜻 목록을 통째로 바꾼다."""
     with db._lock:
