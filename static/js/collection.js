@@ -41,7 +41,7 @@
     const meta = `<div class="col-meta"><div class="col-line">${timeLabel(it)}${it.time ? ' ' : ''}${badge(it)}</div>`
       + `<div class="col-name">${esc(it.short_title)}</div>${it.short_ko ? `<div class="col-ko">${esc(it.short_ko)}</div>` : ''}</div>`;
     if (!openable(it)) return `<div class="col-card wait" title="${esc(it.title)}">${thumb(it)}${meta}</div>`;
-    return `<a class="col-card${it.is_read ? ' read' : ''}" href="?v=${it.item_id}" data-id="${it.item_id}" title="${esc(it.title)}">${thumb(it)}${meta}</a>`;
+    return `<a class="col-card" href="?v=${it.item_id}" data-id="${it.item_id}" title="${esc(it.title)}">${thumb(it)}${meta}</a>`;
   }
   function renderGrid() {
     $('col-unread').setAttribute('aria-pressed', unreadOnly ? 'true' : 'false');
@@ -63,7 +63,8 @@
   function renderSide() {
     side.innerHTML = data.days.map(day => `<h3>${esc(day.label)} <span class="d">${esc(fmtDay(day.date))}</span></h3>`
       + day.items.map(it => {
-        const cls = ['col-row', openable(it) ? '' : 'wait', it.is_read ? 'read' : '', it.item_id === current ? 'active' : '']
+        // 읽은 영상도 흐리게 하지 않는다(2026-12-02 사용자 지시) — 읽음은 배지·안읽음 점으로만 구분
+        const cls = ['col-row', openable(it) ? '' : 'wait', it.item_id === current ? 'active' : '']
           .filter(Boolean).join(' ');
         const dot = openable(it) && !it.is_read ? '<span class="dot" title="안읽음"></span>' : '';
         const line = [timeLabel(it), openable(it) ? '' : esc(STATE[it.state] || '')].filter(Boolean).join(' · ');

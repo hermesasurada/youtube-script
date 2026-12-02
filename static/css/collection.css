@@ -33,7 +33,6 @@
             background: var(--surface); color: inherit; text-decoration: none; overflow: hidden; min-width: 0; cursor: pointer;
             transition: border-color .12s, transform .12s; }
 .col-card:hover { border-color: var(--border-strong); transform: translateY(-1px); }
-.col-card.read { opacity: .55; }
 .col-card.wait { cursor: default; border-style: dashed; }
 .col-card.wait:hover { transform: none; border-color: var(--border); }
 /* 썸네일은 언제나 16:9 — 이미지는 상자를 채우고 넘치는 부분만 자른다 */
@@ -63,7 +62,6 @@
            text-decoration: none; border-left: 3px solid transparent; }
 .col-row:hover { background: var(--surface2); }
 .col-row.active { background: var(--highlight-soft); border-left-color: var(--highlight); }
-.col-row.read:not(.active) .col-row-txt { opacity: .55; }
 .col-row.wait { cursor: default; opacity: .5; }
 .col-row .col-thumb { width: 104px; border-radius: var(--radius-sm); }
 .col-row .col-thumb .dur { right: 3px; bottom: 3px; font-size: .62rem; padding: 0 4px; }
