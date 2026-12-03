@@ -2,6 +2,7 @@
 
 2026-11-16 리팩토링 2단계에서 app.py에서 옮겨 왔다(동작 변경 없음).
 """
+import html
 import json
 import os
 import re
@@ -48,16 +49,51 @@ def _extract_start_sec(url: str) -> int:
 
 
 def _oembed_meta(url: str) -> dict:
-    """oEmbed로 제목·채널명을 가볍게 조회(미디어 서버를 건드리지 않아 차단 위험 없음)."""
+    """oEmbed로 제목·채널명을 가볍게 조회(미디어 서버를 건드리지 않아 차단 위험 없음).
+
+    퍼가기를 막은 공개 영상은 oEmbed가 401을 준다(2026-12-03 No Priors ml0IsJkoBsw — 큐 추가 폼이
+    '영상 정보를 가져올 수 없습니다'로 막혔다). 그때는 시청 페이지의 제목·채널 메타를 읽는다."""
     try:
         with urllib.request.urlopen(
                 "https://www.youtube.com/oembed?format=json&url="
                 + urllib.parse.quote(url, safe=""), timeout=8) as r:
             d = json.loads(r.read())
-            return {"title": (d.get("title") or "").strip(),
+            meta = {"title": (d.get("title") or "").strip(),
                     "channel": (d.get("author_name") or "").strip()}
+            if meta["title"]:
+                return meta
+    except Exception:
+        pass
+    return _watch_page_meta(_extract_yt_id(url))
+
+
+_WATCH_TITLE_RE = re.compile(r'<meta name="title" content="([^"]*)"')
+_WATCH_OWNER_RE = re.compile(r'"ownerChannelName":("(?:[^"\\]|\\.)*")')
+
+
+def _watch_page_meta(yt_id: str | None) -> dict:
+    """시청 페이지 HTML의 <meta name="title">·ownerChannelName. 비공개·삭제 영상은 제목 메타가 비어 {}."""
+    if not yt_id:
+        return {}
+    try:
+        req = urllib.request.Request(
+            f"https://www.youtube.com/watch?v={yt_id}",
+            headers={"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/125.0 Safari/537.36",
+                     "Accept-Language": "en"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            page = r.read().decode("utf-8", "replace")
     except Exception:
         return {}
+    m = _WATCH_TITLE_RE.search(page)
+    title = html.unescape(m.group(1)).strip() if m else ""
+    if not title:
+        return {}
+    o = _WATCH_OWNER_RE.search(page)
+    try:
+        channel = json.loads(o.group(1)).strip() if o else ""
+    except ValueError:
+        channel = ""
+    return {"title": title, "channel": channel}
 
 
 _QUEUE_CYCLE_SEC = int(os.environ.get("QUEUE_CYCLE_SEC", "600"))  # launchd StartInterval과 같게
