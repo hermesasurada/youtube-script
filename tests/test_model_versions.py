@@ -31,18 +31,19 @@ def test_summary_attempts_follow_slots():
 
 
 def test_shared_selector_files_match_website_monitor():
-    """선택기 JS·CSS는 wm과 같은 파일이다 — 한쪽만 고치면 디자인이 갈라진다."""
+    """선택기 JS·CSS는 공용 hermes-reader-fonts/ui 정본을 함께 쓴다."""
     import os
     here = os.path.dirname(os.path.dirname(__file__))
-    wm = os.path.expanduser("~/projects/website-monitor/static")
-    pairs = (("static/js/model-selector.js", "model-selector.js"),
-             ("static/css/model-selector.css", "model-selector.css"))
-    for mine, theirs in pairs:
-        other = os.path.join(wm, theirs)
-        if not os.path.exists(other):
-            continue                      # wm이 없는 환경에서는 건너뛴다
-        with open(os.path.join(here, mine), encoding="utf-8") as a, open(other, encoding="utf-8") as b:
-            assert a.read() == b.read(), f"{mine}가 wm 사본과 다르다"
+    canonical_dir = os.path.expanduser("~/projects/hermes-reader-fonts/ui")
+    for name in ("model-selector.js", "model-selector.css"):
+        assert os.path.isfile(os.path.join(canonical_dir, name)), f"공용 정본 없음: {name}"
+    for tpl in ("templates/index.html", "templates/mobile.html"):
+        with open(os.path.join(here, tpl), encoding="utf-8") as fh:
+            html = fh.read()
+        assert "/reader-fonts/ui/model-selector.js?" in html, tpl
+        assert "/reader-fonts/ui/model-selector.css?" in html, tpl
+    assert not os.path.exists(os.path.join(here, "static/js/model-selector.js"))
+    assert not os.path.exists(os.path.join(here, "static/css/model-selector.css"))
 
 
 def test_catalog_changes_validation_and_preserves_legacy(monkeypatch, tmp_path):

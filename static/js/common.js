@@ -1894,7 +1894,7 @@
   }
 
   async function _exportCss() {
-    const parts = await Promise.all(['/static/css/hermes-theme.css', '/static/css/index.css'].map(async u => {
+    const parts = await Promise.all(['/reader-fonts/ui/hermes-theme.css', '/static/css/index.css'].map(async u => {
       try { const r = await fetch(u, { cache: 'no-cache' }); return r.ok ? await r.text() : ''; } catch (e) { return ''; }
     }));
     // 캡처 줄·한눈 요약·메타 칩 스타일은 common.js가 화면에 주입한다(ys-kf-style) — 그것도 싣는다.

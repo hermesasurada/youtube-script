@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#f6f7f9" id="theme-color-meta">
   <!-- 색상 모드(시스템·라이트·다크) — 공용 hermes-theme(2026-10-24 사용자 지시). head에서 바로 불러 깜빡임 없이 -->
-  <script src="/static/js/hermes-theme.js?v={{ static_v('js/hermes-theme.js') }}"></script>
-  <link rel="stylesheet" href="/static/css/hermes-theme.css?v={{ static_v('css/hermes-theme.css') }}">
+  <script src="/reader-fonts/ui/hermes-theme.js?v={{ reader_font_v('ui/hermes-theme.js') }}"></script>
+  <link rel="stylesheet" href="/reader-fonts/ui/hermes-theme.css?v={{ reader_font_v('ui/hermes-theme.css') }}">
   <title>유튜브 전사내역</title>
   <!-- 작은 로컬 marked는 선로드하고, 본문용 웹폰트·KaTeX는 요약 뒤에 로딩한다. -->
   <link rel="stylesheet" href="/reader-fonts/core.css?v={{ reader_font_v('core.css') }}">
-  <link rel="stylesheet" href="/static/css/model-selector.css?v={{ static_v('css/model-selector.css') }}">
+  <link rel="stylesheet" href="/reader-fonts/ui/model-selector.css?v={{ reader_font_v('ui/model-selector.css') }}">
   <link rel="stylesheet" href="/static/css/mobile.css?v={{ static_v('css/mobile.css') }}">
 </head>
 <body>
@@ -115,7 +115,7 @@ window.YS_ASSET_VERSIONS={googleCss:"{{ reader_font_v('google.css') }}",marked:"
     window.addEventListener('hermes-theme', sync); sync();
   })();
 </script>
-<script src="/static/js/model-selector.js?v={{ static_v('js/model-selector.js') }}"></script>
+<script src="/reader-fonts/ui/model-selector.js?v={{ reader_font_v('ui/model-selector.js') }}"></script>
 <script src="/static/js/channel-list.js?v={{ static_v('js/channel-list.js') }}"></script>
 <script src="/static/js/mobile.js?v={{ static_v('js/mobile.js') }}"></script>
 </body>

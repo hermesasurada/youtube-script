@@ -4,21 +4,21 @@
 <!-- 색상 모드(시스템·라이트·다크) — sa·td·wm·xw 공용 hermes-theme(2026-10-24 사용자 지시). 예전 2단 토글의
      localStorage 'theme' 값은 처음 한 번 'hermes-theme'으로 옮긴다. head에서 바로 불러야 첫 화면이 깜빡이지 않는다 -->
 <script>try{var o=localStorage.getItem('theme');if(o&&!localStorage.getItem('hermes-theme')){localStorage.setItem('hermes-theme',o);}localStorage.removeItem('theme');}catch(e){}</script>
-<script src="/static/js/hermes-theme.js?v={{ static_v('js/hermes-theme.js') }}"></script>
+<script src="/reader-fonts/ui/hermes-theme.js?v={{ reader_font_v('ui/hermes-theme.js') }}"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>YouTube Transcription</title>
 <!-- 목록용 기본 글꼴과 작은 로컬 marked만 선로드. 본문 글꼴·KaTeX는 요약 뒤에 로드한다. -->
 <link rel="stylesheet" href="/reader-fonts/core.css?v={{ reader_font_v('core.css') }}">
-<link rel="stylesheet" href="/static/css/hermes-theme.css?v={{ static_v('css/hermes-theme.css') }}">
+<link rel="stylesheet" href="/reader-fonts/ui/hermes-theme.css?v={{ reader_font_v('ui/hermes-theme.css') }}">
 <link rel="stylesheet" href="/static/css/index.css?v={{ static_v('css/index.css') }}">
-<link rel="stylesheet" href="/static/css/model-selector.css?v={{ static_v('css/model-selector.css') }}">
+<link rel="stylesheet" href="/reader-fonts/ui/model-selector.css?v={{ reader_font_v('ui/model-selector.css') }}">
 <!-- 본문 글꼴 목록은 공용 fonts.js가 정본(2026-11-01) -->
 <script src="/reader-fonts/fonts.js?v={{ reader_font_v('fonts.js') }}"></script>
 <script>window.YS_ASSET_VERSIONS={googleCss:"{{ reader_font_v('google.css') }}",marked:"{{ static_v('vendor/marked.min.js') }}"};</script>
 <script src="/static/vendor/marked.min.js?v={{ static_v('vendor/marked.min.js') }}"></script>
 <script src="/static/js/common.js?v={{ static_v('js/common.js') }}"></script>
-<script src="/static/js/model-selector.js?v={{ static_v('js/model-selector.js') }}"></script>
+<script src="/reader-fonts/ui/model-selector.js?v={{ reader_font_v('ui/model-selector.js') }}"></script>
 <script src="/static/js/channel-list.js?v={{ static_v('js/channel-list.js') }}"></script>
 <body class="{% if remote %}remote-mode{% endif %}">
 

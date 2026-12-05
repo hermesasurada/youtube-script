@@ -41,7 +41,8 @@ HTML_CACHE = "public, max-age=300"
 # 결과물 모양을 바꾸면 올린다 — 서명이 바뀌어 다음 주기에 전부 다시 만든다.
 FORMAT_VERSION = "2026-11-20-1"
 # 서명에 넣는 화면 코드(바뀌면 요약 페이지 모양이 바뀐다)
-_CODE_FILES = ("static/js/common.js", "static/css/index.css", "static/css/hermes-theme.css",
+_CODE_FILES = ("static/js/common.js", "static/css/index.css",
+               os.path.expanduser("~/projects/hermes-reader-fonts/ui/hermes-theme.css"),
                "templates/collection_public.html", "templates/collection_public_viewer.html",
                "templates/collection_render.html")
 _KF_STRIP = re.compile(r'<div class="kf-strip">[\s\S]*?</div>\s*')
