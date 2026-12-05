@@ -9,7 +9,7 @@ YouTube 영상을 전사(whisper.cpp)하고 한국어로 요약·캡처해 서�
 
 ## 코드 구조 (2026-11-16~17 리팩토링)
 
-- **원칙**: 동작은 바꾸지 않고 옮기기·합치기만 한다. HTTP 라우트 주소·응답은 그대로 둔다(채널 모니터·일괄 재요약이 HTTP로 부른다). wm과 글자 단위로 같아야 하는 파일(`static/js/model-selector.js`·`static/css/model-selector.css`·`llm_catalog_fallback.py`)은 손대지 않는다.
+- **원칙**: 동작은 바꾸지 않고 옮기기·합치기만 한다. HTTP 라우트 주소·응답은 그대로 둔다(채널 모니터·일괄 재요약이 HTTP로 부른다). 공용 UI 자산(`hermes-theme.{js,css}`·`model-selector.{js,css}`)은 `~/projects/hermes-reader-fonts/ui/` 단일 정본을 `/reader-fonts/ui/`로 서빙하며, `llm_catalog_fallback.py`는 wm과 동일하게 유지한다.
 - **LLM 실행은 `llm_runners.py` 한 곳**(1단계)
   - `run_text(계열, 프롬프트, model·effort·purpose·title·timeout, postprocess)`가 Claude(json)·Codex·Grok(--prompt-file)·Gemini(API) 단일턴을 실행하고 이력(llm_log)을 남긴다.
   - `postprocess`를 주면(요약) 다듬은 결과가 비었을 때 '빈 응답' 실패로 기록한다.
@@ -80,7 +80,7 @@ YouTube 영상을 전사(whisper.cpp)하고 한국어로 요약·캡처해 서�
 - **Gemini는 구독 CLI가 아니라 API 키**로 부른다(계열 키 `gemini`, `hermes-llm-log/gemini_api.py`, 키 `~/.hermes/gemini.env`). 요약 슬롯·제목 번역·한눈 요약에 쓰고 실패·한도 초과는 다음 순번이 받는다. 옛 3계열 순번(`MODEL_KEYS`·`SLOT_COUNT`)에는 넣지 않으며 게이트는 키 유무만 본다. **캡처(비전)·인명 검색에는 쓰지 않는다**(이미지·웹 검색 러너 없음).
 - **제목 번역 모델**: 저장값 `monitor_settings.title_model/title_effort`(`yt_titles._title_tr_setting`)가 먼저 맡고, 실패한 묶음만 요약 슬롯 순번(추론 기본값)으로 넘긴다. 저장값이 비면 `TITLE_TR_MODEL`·`TITLE_TR_REASONING`. 로컬 모델은 러너가 없어 서버가 400으로 거부한다.
 - **인명 확인 모델**: 판별·검색(웹)을 따로 고른다(`monitor_settings.name_detect_model/effort`·`name_lookup_model/effort`, 빈 값 = `name_resolver.default_choice()`). 웹 검색 도구가 있는 Claude·Codex만 허용한다. `name_fix`가 매 실행마다 DB에서 읽어 재시작이 필요 없고, 못 읽으면 기본값으로 돈다.
-- **모델 선택기는 wm과 같은 디자인**이다. `static/js/model-selector.js`·`static/css/model-selector.css`는 wm 사본과 글자 단위로 같아야 한다(`tests/test_model_versions.py`가 대조). yt는 '슬롯 모드', wm은 '계열 모드'를 쓴다.
+- **모델 선택기는 wm과 같은 공용 디자인**이다. `~/projects/hermes-reader-fonts/ui/model-selector.{js,css}` 단일 정본을 `/reader-fonts/ui/`로 함께 쓴다(`tests/test_model_versions.py`가 연결·정본 존재 검증). yt는 '슬롯 모드', wm은 '계열 모드'를 쓴다.
 - 선택기 상태·저장은 `common.js`의 `YS.monitorModels`가 맡고 PC·모바일이 같이 쓴다. 구성은 요약 슬롯·인명 확인·'예외 규칙'(`/channels`의 `model_notes`, 읽기 전용)이고 바꾸면 바로 저장한다. '다음' 글자 없이 번호 배지 강조(`is-next`)로만 다음 차례를 보인다.
 - **모델 라벨은 Claude 접두어 없이 등급+버전**이다(`Opus 5.5`·`GPT 6 Astra`). 정본은 `yt_models._model_label`이고 두 조각 ID(`claude-opus-5`)도 `Opus 5`로 바꾼다. 별칭만 알 때는 응답으로 확인된 마지막 버전, 그 전에는 `Opus`.
 - 옛 요약 파일의 모델 표기는 **파일을 고치지 않고** 화면에서 `YS.normalizeModelLabel`로 바꿔 보인다. 모델 칩은 블로그 본문에도 들어가므로 표기 규칙을 바꾸면 `BLOG_RENDER_VERSION`도 올린다.
@@ -255,7 +255,7 @@ YouTube 영상을 전사(whisper.cpp)하고 한국어로 요약·캡처해 서�
 
 - **강조색 = 에르메스 오렌지**(2026-11-21 사용자 지시, 그 전 붉은색): `--highlight` 다크 `#F37021`(에르메스 오렌지 그대로), 라이트 `#D45A12`(흰 바탕 글자 대비를 위해 한 톤 깊게). `index.css`·`mobile.css` 두 곳에 같은 값. **바꾸지 않은 빨강**: YouTube 로고(`#ff0033`)·'YouTube에서 보기' 버튼(`#c00`, YouTube 표지)·삭제/실패 등 위험 표시(`#dc2626`).
 - **크기 토큰(2026-11-20 정리)**: `index.css`·`mobile.css`·`collection.css`의 글자 크기는 `--fs-2xs`(10px)·`--fs-xs`(11)·`--fs-sm`(12)·`--fs-md`(13)·`--fs-lg`(14)·`--fs-xl`(15) 6단계, 모서리는 `--radius-xs`(4)·`--radius-sm`(6)·`--radius`(8)·`--radius-lg`(12)와 알약(999px)만 쓴다. 9~15px 글자 크기나 px 반경을 직접 적지 않는다(16px 이상 제목·입력칸, 본문의 rem·`--reader-scale` 계산식은 그대로). 토큰은 두 파일의 `:root`에 각각 있다(폰 화면은 `index.css`를 싣지 않는다).
-- **색상 모드**: PC·모바일 모두 공용 `hermes-theme`(시스템·라이트·다크, localStorage `hermes-theme`)을 쓴다. `static/js/hermes-theme.js`·`static/css/hermes-theme.css`는 wm 파일의 사본이니 함께 맞춘다. 다크 색은 `:root[data-theme="dark"]`에 두고, 공용 메뉴의 `--ui-*` 토큰은 yt 색 변수로 이어 둔다.
+- **색상 모드**: PC·모바일 모두 공용 `hermes-theme`(시스템·라이트·다크, localStorage `hermes-theme`)을 쓴다. `~/projects/hermes-reader-fonts/ui/hermes-theme.{js,css}` 단일 정본을 `/reader-fonts/ui/`로 로드한다(로컬 사본을 두지 않는다). 다크 색은 `:root[data-theme="dark"]`에 두고, 공용 메뉴의 `--ui-*` 토큰은 yt 색 변수로 이어 둔다.
 - **팝업이 열려 있는 동안 뒤 화면 스크롤을 막되 화면 배치는 건드리지 않는다**(wm·sa·td·yt·xw 공통). 스크롤 입력만 막는다. body를 `position:fixed`로 고정하거나 html/body에 `overflow:hidden`을 걸면 상단 고정 영역이 사라진다.
 - **원격 접근**: 공용 본문 글꼴 경로 `/reader-fonts/`는 원격 허용(`yt_web._restrict_remote_access`)에 있어야 한다 — 빠지면 폰에서 모든 글꼴이 대체 글꼴로 보인다. 글꼴 검증은 Tailscale 주소로도 200을 확인한다.
 - **설정 팝업은 3탭**: [모델](선택기 + 큐 현황) [채널] [각주 제외]. 마지막 탭은 localStorage `ytSettingsTab`(PC·모바일 공유). 프롬프트 팝업은 [요약 프롬프트][Grok 문체 보정] 2탭.
