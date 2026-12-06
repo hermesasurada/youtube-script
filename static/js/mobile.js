@@ -332,7 +332,7 @@ function appendPage() {
 function renderCard(item) {
   const vid = ytVideoId(item.webpage_url);
   const thumb = vid
-    ? `<img class="hist-thumb" src="/thumb/${encodeURIComponent(vid)}" alt="" loading="lazy" data-vid="${attrEsc(vid)}" onerror="_thumbFallback(this)">`
+    ? `<img class="hist-thumb" src="/thumb/${encodeURIComponent(vid)}${item.thumb_v ? '?v=' + item.thumb_v : ''}" alt="" loading="lazy" data-vid="${attrEsc(vid)}" onerror="_thumbFallback(this)">`
     : `<div class="hist-thumb-placeholder">썸네일 없음</div>`;
   const dur = item.duration
     ? `<span class="hist-thumb-dur">${YS.fmtClock(item.duration)}</span>` : '';

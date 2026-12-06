@@ -548,7 +548,7 @@ function _renderHistoryList() {
 
   grid.innerHTML = pageItems.map(item => {
     const vid       = _ytVideoId(item.webpage_url);
-    const thumbUrl  = vid ? `/thumb/${encodeURIComponent(vid)}` : '';
+    const thumbUrl  = vid ? `/thumb/${encodeURIComponent(vid)}${item.thumb_v ? '?v=' + item.thumb_v : ''}` : '';   // v = 사본 버전(다시 받으면 캐시 우회)
     // 로컬 사본만 사용 — 없으면 자리표시. 비공개로 바뀐 영상도 사본으로 계속 보인다.
     const thumbInner = thumbUrl
       ? `<img class="hist-thumb" src="${_attrEsc(thumbUrl)}" alt="" loading="lazy" data-vid="${_attrEsc(vid)}" onerror="_thumbFallback(this)">`

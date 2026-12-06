@@ -12,6 +12,7 @@ from yt_web import app
 import yt_core
 import yt_jobs
 import yt_blog
+import original_video
 import logging
 
 log = logging.getLogger("yt-script")
@@ -36,6 +37,21 @@ def history_distill():
     return yt_core._json({"ok": True, **(db.get_item_distill(path) or {})})
 
 
+def _attach_thumb_versions(items: list[dict]) -> None:
+    """카드 썸네일 주소에 붙일 사본 버전(파일 mtime 초)을 싣는다(`thumb_v`).
+
+    `/thumb`은 1년 캐시라 사본을 다시 받으면(생중계 전 기본 그림 → 실제 썸네일) 주소가
+    같을 때 브라우저가 옛 그림을 계속 보인다. 버전이 바뀌면 주소가 바뀌어 새로 받는다(2026-12-07)."""
+    for it in items:
+        yid = original_video.youtube_id(it.get("webpage_url"))
+        if not yid:
+            continue
+        try:
+            it["thumb_v"] = int(os.stat(os.path.join(yt_core.THUMB_DIR, f"{yid}.jpg")).st_mtime)
+        except OSError:
+            pass
+
+
 @app.route("/history")
 def get_history():
     q = (request.args.get("q") or "").strip()
@@ -49,6 +65,7 @@ def get_history():
         items = (db.search(q, unread_only=unread_only)
                  if q else db.list_history_items(unread_only=unread_only))
         revision = db.history_revision()
+        _attach_thumb_versions(items)
     except Exception:
         items = []
         revision = ""
