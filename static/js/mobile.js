@@ -828,10 +828,14 @@ window.addEventListener('popstate', () => {
   }
 });
 
-// 요약 본문 글자크기(소제목 제외) — 로컬 저장
+// 요약 본문 글자크기 — 소제목(h2·h3)도 같은 비율(--reader-k)로 따라간다, 제목은 고정. 로컬 저장
 let _readerFs = parseInt(localStorage.getItem('sumFontSize'), 10) || 14;
 const FS_MIN = 11, FS_MAX = 22;
-function _applyReaderFs() { $('modal-body').style.setProperty('--reader-fs', _readerFs + 'px'); }
+function _applyReaderFs() {
+  const body = $('modal-body');
+  body.style.setProperty('--reader-fs', _readerFs + 'px');
+  body.style.setProperty('--reader-k', (_readerFs / 14).toFixed(3));   // 기본 14px = 배율 1
+}
 function adjustFs(delta) {
   _readerFs = Math.max(FS_MIN, Math.min(FS_MAX, _readerFs + delta));
   localStorage.setItem('sumFontSize', _readerFs);

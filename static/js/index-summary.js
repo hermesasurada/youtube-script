@@ -253,7 +253,7 @@ async function toggleSummaryRead(btn) {
 }
 let _immersive = false;
 
-/* ── 본문 글자크기 배율(−/+) — 일반/몰입 두 본문 공통, 소제목·표는 고정. 로컬 저장 ── */
+/* ── 본문 글자크기 배율(−/+) — 일반/몰입 두 본문 공통, 소제목(h2·h3)도 따라가고 제목·표는 고정. 로컬 저장 ── */
 const _READER_MIN = 0.8, _READER_MAX = 1.6, _READER_STEP = 0.08;
 let _readerScale = parseFloat(localStorage.getItem('sumReaderScale')) || 1;
 if (!(_readerScale >= _READER_MIN && _readerScale <= _READER_MAX)) _readerScale = 1;
