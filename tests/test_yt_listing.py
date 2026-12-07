@@ -119,3 +119,18 @@ def test_pending_titles_llm_failure_retries_later(monkeypatch):
     monkeypatch.setattr(yt_titles, "_translate_titles", lambda titles, first_id=0: None)
     yt_titles.translate_pending_titles()
     assert saved == {"A": "안녕"}                              # 실패한 B·D는 비워 둬 다시 시도
+
+
+def test_pending_titles_skip_channels_go_straight_to_llm(monkeypatch):
+    """유튜브 한국어 제목을 믿지 않는 채널은 목록을 읽지 않고 LLM으로 옮긴다(2026-12-08)."""
+    saved, asked = {}, []
+    _pending_titles_setup(monkeypatch, saved)
+    monkeypatch.setitem(yt_titles.YT_KO_TITLE_SKIP_CHANNELS, CID, "test")
+
+    def tr(titles, first_id=0):
+        asked.append(titles)
+        return ["헬로", "세계", "NVIDIA"]
+    monkeypatch.setattr(yt_titles, "_translate_titles", tr)
+    yt_titles.translate_pending_titles()
+    assert asked == [["Hello", "World", "NVIDIA"]]
+    assert saved == {"A": "헬로", "B": "세계", "D": ""}

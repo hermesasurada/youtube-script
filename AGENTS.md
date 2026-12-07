@@ -229,6 +229,7 @@ YouTube 영상을 전사(whisper.cpp)하고 한국어로 요약·캡처해 서�
 - **자동수집을 껐다 켜면 그동안 쌓인 영상은 제외한다**: `db.set_channel_enabled`가 `channels.resumed_at`을 남기고, `poll_channels`는 그보다 이른 미처리 영상을 `skipped`(사유 '수집 재개 전 영상')로 기록만 한다. 끄기 전에 이미 `pending`이던 영상은 그대로 처리된다.
 - **RSS 대체**(`yt_listing.py`): YouTube RSS가 실패한 채널만 `/channel/<UC>/videos`를 Accept-Language ko로 읽어 대신한다. **이미 아는 영상 앞까지만** 새 영상으로 본다(`until_known`, 기준이 없으면 넣지 않음 — 백필 방지). 게시일은 근사값이고 Shorts 탭은 읽지 않는다.
 - **한국어 제목**: 외국어 영상의 `title_ko`는 이 목록의 한국어 제목이 1순위이고, 없을 때만 LLM으로 번역한다(`yt_titles.translate_pending_titles`). 번역에 한글이 없거나 원제와 같으면 원제만 쓰고, 실패하면 NULL로 둬 다음에 다시 한다. 원제 `title`은 바꾸지 않는다. 한국어판 썸네일이 목록에 있으면 우선 저장한다.
+- **유튜브 한국어 제목 예외 채널**(2026-12-08 사용자 지시): `yt_titles.YT_KO_TITLE_SKIP_CHANNELS`(Vampyre Drakul·Latent Space·Everyday Astronaut·iConnections·a16z·New York Times Events·Axios Live)는 채널이 단 한국어 제목이 편집 파일명·남의 영상 제목·인명만·철자 오기였다. 이 채널들은 목록을 읽지 않고 늘 원제를 LLM으로 옮긴다. 같은 문제가 보이는 채널은 이 표에 channel id를 더한다.
 - **채널명**: `channels.title`은 한국 시청자가 보는 이름(Accept-Language ko의 og:title)에 맞춘다. `items.uploader`와 다를 수 있으므로 **이름이 아니라 채널 주소로 잇는다**. `handle`은 @ 없이 저장한다.
 - 목록·필터·검색의 채널명은 `/history` 응답에서 UC id로 등록 채널을 찾아 `channels.title`로 바꿔 보인다(`db._apply_channel_title`). DB의 `items.uploader`는 그대로 둔다(블로그 라벨·증류 제외 매칭이 쓴다).
 - **채널 추가**: 설정 > 채널 탭 → `POST /channels {handle}`(@핸들·채널 주소·UC… ID). 핸들은 `resolve_channel_id`(채널 페이지 canonical 우선 — 추천 채널 ID 오인 방지)로 찾는다. 없는 채널 404, 이미 있으면 409.

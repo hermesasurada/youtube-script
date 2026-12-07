@@ -149,6 +149,21 @@ def _translate_titles(titles: list[str], *, first_id: int = 0) -> list[str] | No
     return None
 
 
+# 유튜브 한국어 제목을 믿지 않는 채널 — 늘 원제를 LLM으로 옮긴다(2026-12-08 사용자 지시).
+# 채널이 단 한국어 제목이 원제와 무관했다: 편집 파일명('Jared 2026 메인 최종본'·'TX ARENA 2일차
+# 세션3 블랙스톤 v1'·'v5 AI4S 증폭'·'최종 스폰'), 남의 영상 제목('Elden Ring … 공략'), 인명만
+# ('사티아 나델라'), 철자 오기('Lupu').
+YT_KO_TITLE_SKIP_CHANNELS = {
+    "UCY2r4ax23Qm8ovgpuVKoEdg": "Vampyre Drakul",
+    "UCxBcwypKK-W3GHd_RZ9FZrQ": "Latent Space",
+    "UC6uKrU_WqJ1R2HMTY3LIx5Q": "Everyday Astronaut",
+    "UCY6TEokyfC4sw--JMLoojDg": "iConnections",
+    "UC9cn0TuPq4dnbTY-CBsm8XA": "a16z",
+    "UCtZNqEGzfQ6jO4SXWz51bRw": "New York Times Events",
+    "UCbH66CA-esWX4EBCvsXQtwQ": "Axios Live",
+}
+
+
 def translate_pending_titles(limit: int = TITLE_TR_BATCH) -> dict:
     """번역이 비어 있는 항목을 한 묶음 처리한다. 배치 스크립트와 훅이 함께 쓴다.
 
@@ -162,6 +177,9 @@ def translate_pending_titles(limit: int = TITLE_TR_BATCH) -> dict:
     n, listings, need_llm = 0, {}, []
     for item in todo:
         cid = yt_listing.channel_id_of(item.get("channel_url") or "")
+        if cid in YT_KO_TITLE_SKIP_CHANNELS:
+            need_llm.append(item)
+            continue
         if cid and cid not in listings:
             listings[cid] = yt_listing.korean_entries(cid)
         entries = listings.get(cid) or {}
