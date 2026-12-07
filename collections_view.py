@@ -120,6 +120,67 @@ COLLECTIONS = {
             "oibpjbZbSQQ": "2026-11-16 12:38",   # Bill Ackman & Michael Kratsios(lbjIlFL7pxA)
         },
     },
+    # Reagan National Defense Forum 2026(2026-12-07 사용자 지시 'reagan, axios 영상 모음 만들어줘').
+    # 공식 편집본 제목 대부분에 행사 이름이 없어 include로 모은다(공식 재생목록의 세션 19개 — 큐에 넣은 것만 보인다).
+    # match 'RNDF 2026'은 공식 편집본 꼬리만 잡고, 이력에 있는 다른 채널 재업로드본(News Central의 Shotwell 영상)은
+    # 잡지 않는다. 공식 일정표(reaganfoundation.org)에 세션 순서만 있고 시각이 없어 one_day로 묶는다 — 공식 편집본은
+    # 일정표 순서대로 올라와 업로드 순서가 곧 무대 순서다(Panel 2·3·8·10·11 대조, 2026-12-07).
+    "rndf-2026": {
+        "title": "Reagan National Defense Forum 2026",
+        "subtitle": "Simi Valley 레이건 도서관 · 2026년 12월 5일",
+        "match": "RNDF 2026",
+        "strip": (r"^RNDF 2026\s+", r"\s*[|｜]\s*2026 Reagan National Defense Forum\s*$"),
+        "include": (
+            "VSStT1G_uOk",   # Keynote Address by President Donald J. Trump
+            "bd8DV2OmhJA",   # Fireside Chat 1
+            "KefuRpvxcOk",   # Panel 2: The New Arsenal of Democracy
+            "DHJbIvhk4xM",   # Panel 3: Deterrence in the Pacific
+            "rXq5zgNMmeY",   # Panel 4: The Foundations of American Power
+            "ps_i1yiKSi0",   # Panel 5: Solving Simultaneity
+            "lqRG0slyqss",   # Pete Hegseth 기조연설(오찬)
+            "3sP3eWcKsrw",   # A Conversation On Peace Through Strength
+            "oCGG1hlq0ec",   # Panel 6: From Last Supper to First Breakfast
+            "bI7b1kWmahM",   # Panel 7: Funding Peace Through Strength
+            "oRHcz3XO0ck",   # Panel 8: NATO 3.0
+            "tL43qVHgdR8",   # Panel 9: Rebuilding Readiness
+            "K607KwmUfjw",   # Panel 10: Defending America's Borders and Backyard
+            "3JvsTesL5j4",   # Panel 11: The New Battlefield
+            "HfxOJMqv-wY",   # Panel 12: Rebuilding Strength, Restoring Peace
+            "Ybe87OTF6eY", "siLaZ2KZhjM", "yyDQ8_gYgZw", "vtm-4IP4pKM",   # Book Talk 1~4(3은 생중계본만 있다)
+        ),
+        "playlist": "https://www.youtube.com/playlist?list=PLb304I1toHuM",
+        "tz": "America/Los_Angeles",
+        "start": "2026-12-05",
+        "one_day": "2026-12-05",
+    },
+    # Axios AI+ SF Summit 2026(같은 날 사용자 지시). 공식 영상 제목에 행사 이름이 없어 include로만 모은다
+    # (공식 재생목록의 세션 15개, 1~2분 짧은 영상·4시간 생중계는 뺐다). 세션 시각이 공개되지 않은 하루 행사라 one_day.
+    "axios-aisf-2026": {
+        "title": "Axios AI+ SF Summit 2026",
+        "subtitle": "샌프란시스코 · 2026년 12월 3일",
+        "match": "AI+SF Summit 2026",
+        "include": (
+            "0GoaNtA_Ud8",   # Scott Wiener
+            "x9hGvDUyJ5U",   # Apoorv Agrawal(Altimeter)
+            "0tgKuWIJ-Yk",   # Jas Khaira(Blackstone)
+            "S8OS296soAk",   # Bill Gates
+            "D-kkSR41_Ks",   # Jesse Levinson(Zoox)
+            "UimE7V81nYk",   # Alex Stamos
+            "ZS-F0tXeZWI",   # Nate Soares
+            "RrKouuj4soM",   # Liz Reid(Google)
+            "yYTnNxUOmn8",   # 데이팅 앱 신뢰·안전
+            "XnwjWPz2Fgc",   # Bill Gross
+            "X4NoUSlcfVo",   # Jonas Andrulis(CNTR)
+            "rpC644mMUQg",   # James Park(Luffu)
+            "x-tJ_jJCdAE",   # Intuit × OpenAI(협찬)
+            "A_0x3KT3LVI",   # R1
+            "KXZWnzyPt6M",   # Lockheed Martin
+        ),
+        "playlist": "https://www.youtube.com/playlist?list=PLO3rWTS3cSlw",
+        "tz": "America/Los_Angeles",
+        "start": "2026-12-03",
+        "one_day": "2026-12-03",
+    },
 }
 
 CACHE_DIR = os.path.join(yt_core.BASE_DIR, "res", "collections")
