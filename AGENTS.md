@@ -147,6 +147,10 @@ YouTube 영상을 전사(whisper.cpp)하고 한국어로 요약·캡처해 서�
   - **같은 뜻 여부를 글자 유사도로 가리지 않는다.** 전수 판정은 `.venv/bin/python term_senses.py --backfill [--dry-run]`.
 - 제외 용어의 본문 별표는 `_stripExcludedMarks`가 지운다. 원어 병기의 닫는 괄호를 허용하고, 볼드로 노드가 갈려도 그 별표가 든 노드만 고친다. **단어 경계를 지킨다**(`(?<![A-Za-z가-힣])`, 숫자로 시작하지 않는 용어는 앞 숫자 허용) — 없으면 'PR'이 CRISPR\*의 별표를 지운다.
 - 본문 별표는 렌더 마지막(`_supTermMarks`)에 파란 굵은 윗첨자 `<sup class="term-mark">*</sup>`로 감싼다(2026-11-18, sa·td 용어 툴팁·wm과 같은 모양). 앞 단계 규칙은 모두 글자 `*` 기준이라 반드시 맨 마지막에 두고, 감싼 뒤에도 글자는 `*`라 용어 클릭 제외 직후 `_stripExcludedMarks`가 그대로 통한다. 블로그는 `_BL.mark` 인라인 스타일.
+- **요약 팝업 화면은 각주 대신 용어 툴팁**(2026-12-07 사용자 지시 'td처럼, 블로그 내보내기는 기존 유지'): `YS.termNotesToTips(root)`가 렌더 뒤 별표 앞 용어에 인명과 같은 회색 점선 밑줄(`.term-tip`)을 긋고 각주 행·묶음과 별표를 걷어 낸다. 누르면 `#ys-term-tip` 창(용어·풀네임·뜻풀이, td `term-tips`와 같은 모양), 창의 '✕ 각주 제외'는 각주 행 용어 클릭과 같은 뜻 단위 제외(`POST /terms/excluded {term, sense}`)이고 확인창 없이 되돌리기를 준다 — 같은 표기가 이미 제외돼 있으면 되돌리기(DELETE는 표기 전체를 지운다)를 숨긴다.
+  - 부르는 곳은 화면 6곳(PC 요약 창·몰입형·구간 수정 뒤 다시 그리기, 모바일 요약·구간 수정 뒤, 영상 모음)뿐이다. **`renderMarkdown`에는 넣지 않는다** — 블로그 발행(`mdToBloggerHtml`)·HTML 파일(`buildSummaryHtmlFile`)은 마크다운에서 새로 그려 기존 각주 묶음·윗첨자를 그대로 쓴다. 요약 원본도 그대로다(프롬프트·`term_marks`·블로그 무변경).
+  - 짝짓기: 각주 묶음 앞 블록(이전 묶음·소제목까지)의 별표 중 표기(제목·괄호 밖·괄호 안)가 별표 바로 앞에서 끝나는 것부터, 남은 것은 순서대로. 영문 각주를 본문에서 한국어로 옮겨 쓴 경우는 표기 낱말 수만큼(최대 3) 거슬러 잡고 조사로 끝나는 낱말에서 멈춘다. 짝을 못 찾은 각주 행은 예전 모양으로 남긴다(최근 300편 1,209개 중 1개).
+  - 화면 테스트: `NODE_PATH=~/.hermes/hermes-agent/node_modules PW_CHANNEL=chrome ~/.hermes/node/bin/node tools/test_term_tips.cjs`(playwright 번들 브라우저가 없으면 설치된 Chrome으로).
 
 ## 요약 후처리와 문자 누출 게이트
 

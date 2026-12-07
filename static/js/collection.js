@@ -142,6 +142,7 @@
       YS.applyTitleTranslation(body, d.title_ko || '');
       YS.stripSummaryPopupChrome(body);
       YS.setupStickySummarySections(body);
+      YS.termNotesToTips(body);              // 각주 → 용어 툴팁(화면 전용, 블로그·파일은 각주 유지)
       YS.decoratePeople(body);
       YS.attachSummaryNotes(body, it.item_id);
       body.scrollTop = 0;

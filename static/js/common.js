@@ -873,6 +873,183 @@
     });
   }
 
+  /**
+   * 요약 팝업 화면에서만 각주를 td처럼 용어 툴팁으로 바꾼다(2026-12-07 사용자 지시).
+   * 별표(sup.term-mark) 바로 앞 용어에 인명과 같은 회색 점선 밑줄을 긋고 각주 행은 걷어 낸다 —
+   * 누르면 뜻풀이 창(#ys-term-tip)이 뜨고, 창의 '✕ 각주 제외'가 예전 각주 용어 클릭과 같은 제외를 한다.
+   * renderMarkdown에는 넣지 않는다: 블로그 발행(mdToBloggerHtml)·HTML 파일(buildSummaryHtmlFile)은
+   * 기존 각주 묶음을 그대로 쓴다. 짝을 못 찾은 각주 행은 예전 모양 그대로 남긴다(정보를 잃지 않게).
+   */
+  const _TIP_STOP = 'code, pre, a, .kf-strip, .person-name, .term-tip, h1, h2, h3, h4, h5, h6';
+  function _tipCandidates(note) {
+    const label = ((note.querySelector('strong') || {}).textContent || '').trim();
+    const head = label.replace(/\s*\([^()]*\)\s*$/, '').trim();
+    const inner = (label.match(/\(([^()]+)\)\s*$/) || [])[1] || '';
+    return [...new Set([label, head, ...inner.split('/')].map(s => s.trim()).filter(Boolean))]
+      .sort((a, b) => b.length - a.length);
+  }
+  // 별표 바로 앞 텍스트 노드 — 볼드·기울임 안의 마지막 글자까지 들어간다. 링크·코드 안이면 포기한다.
+  function _textBeforeMark(sup) {
+    let n = sup.previousSibling;
+    while (n) {
+      if (n.nodeType === 3) { if (n.data.length) return n; n = n.previousSibling; continue; }
+      if (n.nodeType === 1) {
+        if (n.matches(_TIP_STOP)) return null;
+        if (n.lastChild) { n = n.lastChild; continue; }
+      }
+      n = n.previousSibling;
+    }
+    return null;
+  }
+  // [노드, 시작, 끝] — 용어 표기(후보) 중 별표 앞에서 끝나는 것, 없으면 별표 앞 낱말 하나
+  function _tipRange(sup, cands, strict) {
+    const node = _textBeforeMark(sup);
+    if (!node) return null;
+    const data = node.data;
+    const end = data.length - data.match(/[)\]』」’”'"\s]*$/)[0].length;
+    const low = data.slice(0, end).toLowerCase();
+    for (const c of cands) {
+      const start = end - c.length;
+      if (start < 0 || low.slice(start) !== c.toLowerCase()) continue;
+      if (/^[A-Za-z0-9]/.test(c) && /[A-Za-z0-9]/.test(data[start - 1] || '')) continue;   // 더 긴 낱말의 끝
+      return [node, start, end];
+    }
+    if (strict) return null;
+    // 표기 뒤에 버전 숫자만 붙은 경우(PCIe 6*·Mamba 3*) — 숫자까지 한 덩어리로
+    for (const c of cands) {
+      const start = low.lastIndexOf(c.toLowerCase());
+      if (start < 0 || !/^[\s\d.+\-]{1,6}$/.test(low.slice(start + c.length))) continue;
+      if (/^[A-Za-z0-9]/.test(c) && /[A-Za-z0-9]/.test(data[start - 1] || '')) continue;
+      return [node, start, end];
+    }
+    // 영문 각주를 본문에서 한국어로 옮겨 쓴 경우(loop transformer → 루프 트랜스포머*) — 표기의 낱말 수만큼(최대 3)
+    // 거슬러 잡되, 조사로 끝나는 낱말·문장 부호에서 멈춘다(앞 문장 성분을 끌어오지 않게).
+    const n = Math.min(3, Math.max(1, (cands[cands.length - 1].match(/\S+/g) || []).length));
+    let s = end, start = end, taken = 0;
+    while (taken < n) {
+      const m = data.slice(0, s).match(/[^\s(（「『“"'‘,·]{1,30}$/);
+      if (!m) break;
+      const w = m[0];
+      if (taken && (/[.!?:;]$/.test(w) || /^(때|등|및|수|것|중|더|또|그|이|저|약)$/.test(w)
+          || w.length >= 2 && /(?:[은는이가을를의에와과도로만고해서며면게용]|부터)$/.test(w))) break;
+      start = s - w.length; taken++;
+      if (data[start - 1] !== ' ') break;
+      s = start - 1;
+    }
+    return taken ? [node, start, end] : null;
+  }
+  function _makeTermTip(sup, note, range) {
+    const strong = note.querySelector('strong');
+    const label = (strong ? strong.textContent : '').trim();
+    const head = label.replace(/\s*\([^()]*\)\s*$/, '').trim() || label;
+    const full = ((label.match(/\(([^()]+)\)\s*$/) || [])[1] || '').trim();
+    const span = document.createElement('span');
+    span.className = 'term-tip';
+    span.dataset.term = _noteLabel(note) || head;   // 제외 키 — 각주 행 클릭과 같은 기준
+    span.dataset.sense = _noteDef(note);            // 이 뜻으로만 뺀다
+    span.dataset.name = head;
+    if (full && full.toLowerCase() !== head.toLowerCase()) span.dataset.full = full;
+    span.setAttribute('role', 'button');
+    span.tabIndex = 0;
+    if (range) {
+      const [node, start, end] = range;
+      const tail = node.splitText(end);
+      const word = node.splitText(start);
+      span.textContent = word.data;
+      word.replaceWith(span);
+      if (!tail.data) tail.remove();
+      sup.remove();
+    } else {
+      span.textContent = '*';                        // 앞 낱말을 못 찾으면 별표 자리를 누르게 둔다
+      sup.replaceWith(span);
+    }
+  }
+  function termNotesToTips(root) {
+    if (!root || typeof document === 'undefined') return;
+    const used = new Set();
+    const pair = (note, mark, strict) => {
+      const range = _tipRange(mark, _tipCandidates(note), strict);
+      if (strict && !range) return false;
+      used.add(mark);
+      _makeTermTip(mark, note, range);
+      note.remove();
+      return true;
+    };
+    root.querySelectorAll('.term-notes').forEach(box => {
+      const blocks = [];
+      for (let n = box.previousElementSibling; n && !n.matches('.term-notes, h1, h2, h3, h4'); n = n.previousElementSibling) {
+        blocks.unshift(n);
+      }
+      const marks = () => blocks.flatMap(b => [...b.querySelectorAll('sup.term-mark')]).filter(m => !used.has(m));
+      const notes = [...box.querySelectorAll('p.term-note')];
+      // 1) 표기가 맞는 별표부터 2) 남은 것은 순서대로(term_marks가 원본에서 짝을 맞춰 둔다)
+      const rest = notes.filter(note => !marks().some(m => pair(note, m, true)));
+      rest.forEach(note => { const m = marks()[0]; if (m) pair(note, m, false); });
+      if (!box.querySelector('p.term-note')) box.remove();
+    });
+  }
+  let _tipUndo = null;   // 방금 제외한 툴팁들 [{span, text}] — 되돌리기 때 그대로 되살린다
+  function _showTermTip(span) {
+    let t = document.getElementById('ys-term-tip');
+    if (!t) {
+      t = document.createElement('div');
+      t.id = 'ys-term-tip';
+      t.setAttribute('role', 'dialog');
+      document.body.appendChild(t);
+      const hide = () => t.classList.remove('show');
+      document.addEventListener('click', (e) => {
+        if (!e.target.closest('#ys-term-tip') && !e.target.closest('.term-tip')) hide();
+      }, true);
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); });
+      document.addEventListener('scroll', (e) => { if (!t.contains(e.target)) hide(); }, true);
+      window.addEventListener('resize', hide);
+    }
+    const { term, sense, name, full } = span.dataset;
+    t.innerHTML = `<div class="tt-name">${escapeHtml(name || term)}${full ? ` <span class="tt-sub">${escapeHtml(full)}</span>` : ''}</div>`
+      + `<div class="tt-def">${escapeHtml(sense || '')}</div>`
+      + `<div class="tt-foot"><button type="button" class="tt-ex" title="이 뜻의 '${attrEscape(term)}' 각주를 앞으로 붙이지 않습니다(화면·블로그·새 요약)">✕ 각주 제외</button></div>`;
+    t.querySelector('.tt-ex').onclick = async (e) => {
+      e.stopPropagation();
+      const had = _termExcl.has(_normTerm(term));   // 이미 다른 뜻이 제외돼 있으면 되돌리기가 그 뜻까지 지운다 → 안 보인다
+      try {
+        await apiTermExclusion(term, false, sense);
+      } catch (err) { _ysToast('제외 실패: ' + err.message); return; }
+      _tipUndo = [...document.querySelectorAll('.term-tip')]
+        .filter(el => el.dataset.term === term && el.dataset.sense === sense)
+        .map(el => { const text = document.createTextNode(el.textContent); el.replaceWith(text); return { span: el, text }; });
+      applyTermExclusions(document.body);            // 남아 있는 예전 모양 각주 행도 같이
+      t.querySelector('.tt-foot').innerHTML = '<span class="tt-done">제외했습니다</span>'
+        + (had ? '' : '<button type="button" class="tt-undo">되돌리기</button>');
+      const undo = t.querySelector('.tt-undo');
+      if (undo) undo.onclick = async (ev) => {
+        ev.stopPropagation();
+        try { await apiTermExclusion(term, true); } catch (err) { _ysToast('되돌리기 실패: ' + err.message); return; }
+        (_tipUndo || []).forEach(({ span: s, text }) => { if (text.isConnected) text.replaceWith(s); });
+        _tipUndo = null;
+        t.classList.remove('show');
+      };
+    };
+    t.classList.add('show');
+    _placePop(t, span);
+  }
+  function _setupTermTipUI() {
+    if (global.__ysTermTipUI || typeof document === 'undefined') return;
+    global.__ysTermTipUI = true;
+    document.addEventListener('click', (e) => {
+      const span = e.target.closest && e.target.closest('.term-tip');
+      if (!span) return;
+      e.preventDefault(); e.stopPropagation();
+      _showTermTip(span);
+    }, true);
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const span = e.target.closest && e.target.closest('.term-tip');
+      if (!span) return;
+      e.preventDefault();
+      _showTermTip(span);
+    }, true);
+  }
+
   function _normalizeTermNotesHtml(html) {
     if (typeof document === 'undefined') return html;
     const tpl = document.createElement('template');
@@ -1447,7 +1624,7 @@
   // 한눈 요약(.ys-tldr 카드, 카드로 안 바뀐 '## 한눈 요약' 섹션)도 건너뛴다(같은 날 사용자 지시) — 기본 접힘이라
   // 첫 등장을 거기 붙이면 본문에서는 소개 링크가 안 보였다.
   // 제목·소제목(h1~h6)엔 인명 링크를 달지 않는다(소제목은 2026-11-01 사용자 지시) — 본문 첫 등장에 붙는다.
-  const _PERSON_SKIP = 'h1, h2, h3, h4, h5, h6, a, code, pre, figcaption, .person-name, .term-note, .kf-strip, button, .ys-tldr-title, '
+  const _PERSON_SKIP = 'h1, h2, h3, h4, h5, h6, a, code, pre, figcaption, .person-name, .term-note, .term-tip, .kf-strip, button, .ys-tldr-title, '
     + '.sum-head-sticky, .sum-title-orig, .ys-meta, .ys-tldr, [data-person-skip]';
   // 표기(forms)를 본문 텍스트에서 찾아 **글 전체에서 첫 등장 한 번만** makeSpan(표기, 목록 순번)으로 감싼다.
   // 화면(decoratePeople)과 블로그 내보내기(_bloggerPeople)가 같은 규칙을 쓴다. seen = 이미 표시한 순번.
@@ -2349,6 +2526,7 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
     isPendingDelete,
     apiSummaryContent,
     decoratePeople,
+    termNotesToTips,
     apiPublishBlog,
     apiDeleteBlog,
     ensureReaderAssets,
@@ -2455,6 +2633,20 @@ a.ys-chip-link:hover{filter:brightness(1.12);text-decoration:none;}
 #ys-person-toast .pt-ex,#ys-person-toast .pt-undo{margin-left:auto;background:transparent;border:1px solid #444b55;color:#b8bec6;border-radius:6px;padding:.05rem .45rem;font-size:10.5px;cursor:pointer;}
 #ys-person-toast .pt-ex:hover,#ys-person-toast .pt-undo:hover{border-color:#6b7380;color:#fff;}
 #ys-person-toast .pt-done{color:#9aa0a6;}
+/* 용어 툴팁(요약 팝업 화면 전용, 2026-12-07 — td term-tips와 같은 모양·인명과 같은 회색 점선 밑줄) */
+.term-tip{cursor:pointer;text-decoration:underline dotted;text-decoration-color:var(--muted,#999);text-underline-offset:3px;}
+.term-tip:hover,.term-tip:focus-visible{text-decoration-style:solid;outline:none;}
+#ys-term-tip{position:fixed;left:0;top:0;opacity:0;pointer-events:none;transform:translateY(4px);transition:opacity .14s,transform .14s;z-index:10050;width:max-content;max-width:min(260px,calc(100vw - 24px));word-break:keep-all;overflow-wrap:break-word;background:#1f2329;color:#e8eaed;border:1px solid #343a42;box-shadow:0 10px 30px rgba(0,0,0,.35);border-radius:9px;padding:.6rem .75rem .5rem;font-size:11.5px;line-height:1.5;text-align:left;}
+#ys-term-tip.show{opacity:1;transform:none;pointer-events:auto;}
+#ys-term-tip::before{content:"";position:absolute;left:calc(var(--arrow-x,50%) - 6px);top:-6px;width:10px;height:10px;background:#1f2329;border-left:1px solid #343a42;border-top:1px solid #343a42;transform:rotate(45deg);}
+#ys-term-tip.above::before{top:auto;bottom:-6px;transform:rotate(225deg);}
+#ys-term-tip .tt-name{font-weight:700;margin-bottom:.2rem;color:#fff;}
+#ys-term-tip .tt-sub{font-weight:400;color:#9aa0a6;margin-left:.3rem;font-size:.92em;}
+#ys-term-tip .tt-def{color:#d5d8dc;}
+#ys-term-tip .tt-foot{display:flex;align-items:center;gap:.5rem;margin-top:.4rem;font-size:10.5px;}
+#ys-term-tip .tt-done{color:#9aa0a6;}
+#ys-term-tip .tt-ex,#ys-term-tip .tt-undo{margin-left:auto;background:transparent;border:1px solid #444b55;color:#b8bec6;border-radius:6px;padding:.05rem .45rem;font-size:10.5px;cursor:pointer;font-family:inherit;}
+#ys-term-tip .tt-ex:hover,#ys-term-tip .tt-undo:hover{border-color:#6b7380;color:#fff;}
 /* 소제목 우측 시각 pill은 표시하지 않는다(2026-09-03 사용자 지시). 요소는 남긴다 —
    목차(_tocLabel)와 시각 이동이 이 값을 읽는다. */
 .kf-time{display:none;margin-left:auto;flex-shrink:0;color:var(--muted,#999);font-weight:600;font-size:.7em;letter-spacing:.02em;font-family:ui-monospace,monospace;background:var(--surface,#fff);border:1px solid var(--border,#e5e5e5);padding:.14em .55em;border-radius: 2px;}
@@ -2649,6 +2841,7 @@ h3 > .sec-edit-btn{margin-left:auto;padding:0 .42em;border:0;border-radius:5px;b
   if (document.body) _setupKeyframeUI();
   else document.addEventListener("DOMContentLoaded", _setupKeyframeUI);
   _setupTermNoteUI();                       // 각주 용어 클릭(제외) — 위임 리스너라 시점 무관
+  _setupTermTipUI();                        // 요약 팝업 용어 툴팁(termNotesToTips) — 위임 리스너
 
   // 캡처 이미지 재시도: 원격(Tailscale) 접속에서 여러 장을 한꺼번에 받다가 일부 요청이 서버에
   // 닿지도 못하고 실패하면 브라우저는 깨진 그림으로 두고 다시 받지 않는다(2026-10-02 '스타십'

@@ -118,6 +118,7 @@ function _attachSectionEditors(rootEl) {
       YS.stripSummaryPopupChrome(body);
       YS.pinMetaToHead(body);
       YS.setupStickySummarySections(body);
+      YS.termNotesToTips(body);              // 각주 → 용어 툴팁(화면 전용, 블로그·파일은 각주 유지)
       YS.decoratePeople(body);                 // 인명 클릭 소개(토스트)
       YS.attachSummaryNotes(body, _summaryItemId);
       _attachSectionEditors(body);
@@ -339,6 +340,7 @@ async function openSummaryModal(itemId, title) {
     YS.stripSummaryPopupChrome(bodyEl);                    // '핵심 내용' 머리말·목차는 팝업에서 생략
     YS.pinMetaToHead(bodyEl);                              // 메타 칩 줄도 상단 고정 영역에
     YS.setupStickySummarySections(bodyEl);                 // 소제목은 해당 h3 섹션 안에서만 고정
+    YS.termNotesToTips(bodyEl);              // 각주 → 용어 툴팁(화면 전용, 블로그·파일은 각주 유지)
     YS.decoratePeople(bodyEl);                 // 인명 클릭 소개(토스트)
     YS.attachSummaryNotes(bodyEl, itemId);
     _attachSectionEditors(bodyEl);
@@ -393,6 +395,7 @@ function _setImmersive(on) {
     : '<p class="imm-empty">캡처 이미지가 없습니다.</p>';
   txt.innerHTML = tmp.innerHTML;
   YS.setupStickySummarySections(txt);                      // 몰입형 본문도 같은 섹션 경계 적용
+  YS.termNotesToTips(txt);              // 각주 → 용어 툴팁(화면 전용, 블로그·파일은 각주 유지)
   YS.decoratePeople(txt);                 // 인명 클릭 소개(토스트)
   YS.attachSummaryNotes(txt, _summaryItemId);
   _attachSectionEditors(txt);

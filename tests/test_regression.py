@@ -2990,3 +2990,21 @@ def test_summary_html_file_export_is_wired_on_both_surfaces():
     assert 'onclick="exportSummaryHtml(this)"' in pc_html and 'onclick="exportSummaryHtmlM(this)"' in m_html
     assert "async function exportSummaryHtml(" in _read_src(root, "static/js/index.js")
     assert "async function exportSummaryHtmlM(" in _read_src(root, "templates/mobile.html")
+
+
+def test_term_tips_are_screen_only():
+    """요약 팝업은 각주 대신 용어 툴팁(2026-12-07) — 블로그 발행·HTML 파일은 기존 각주 묶음 유지."""
+    project = os.path.dirname(os.path.dirname(__file__))
+    common = open(os.path.join(project, "static/js/common.js"), encoding="utf-8").read()
+    render = common[common.index("function renderMarkdown(src)"):common.index("function _renderMath(m)")]
+    assert "termNotesToTips" not in render                       # 렌더 공용 경로에는 넣지 않는다
+    for fn in ("function mdToBloggerHtml(", "async function buildSummaryHtmlFile("):
+        body = common[common.index(fn):][:2500]
+        assert "termNotesToTips" not in body, fn
+    assert "    termNotesToTips,\n" in common and "_setupTermTipUI();" in common
+    sites = {"static/js/index-summary.js": 3, "static/js/mobile.js": 2, "static/js/collection.js": 1}
+    for path, n in sites.items():
+        src = open(os.path.join(project, path), encoding="utf-8").read()
+        assert src.count("YS.termNotesToTips(") == n, path
+        assert src.count("YS.termNotesToTips(") == src.count("YS.decoratePeople("), path
+    assert ".term-tip, .kf-strip" in common                      # 인명 소개는 용어 표시 안을 건너뛴다

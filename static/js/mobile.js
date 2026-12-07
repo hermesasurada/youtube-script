@@ -923,6 +923,7 @@ async function openSummary(itemId, title) {
       YS.stripSummaryPopupChrome($('modal-body'));            // '핵심 내용' 머리말·목차는 팝업에서 생략
       YS.pinMetaToHead($('modal-body'));                      // 메타 칩 줄도 상단 고정 영역에(PC와 같다)
       YS.setupStickySummarySections($('modal-body'));         // 소제목은 해당 h3 섹션 안에서만 고정
+      YS.termNotesToTips($('modal-body'));              // 각주 → 용어 툴팁(화면 전용, 블로그·파일은 각주 유지)
       YS.decoratePeople($('modal-body'));                 // 인명 클릭 소개(토스트)
       YS.attachSummaryNotes($('modal-body'), itemId);
       _attachSectionEditorsM($('modal-body'));
@@ -1028,6 +1029,7 @@ function _attachSectionEditorsM(rootEl) {
       YS.stripSummaryPopupChrome(body);
       YS.pinMetaToHead(body);
       YS.setupStickySummarySections(body);
+      YS.termNotesToTips(body);              // 각주 → 용어 툴팁(화면 전용, 블로그·파일은 각주 유지)
       YS.decoratePeople(body);                 // 인명 클릭 소개(토스트)
       YS.attachSummaryNotes(body, _summaryItemId);
       _attachSectionEditorsM(body);
