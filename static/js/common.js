@@ -2919,11 +2919,46 @@ h3 > .sec-edit-btn{margin-left:auto;padding:0 .42em;border:0;border-radius:5px;b
   const onWheel = (e) => block(e, e.deltaY);
   const onTouchStart = (e) => { touchY = e.touches[0] ? e.touches[0].clientY : 0; };
   const onTouchMove = (e) => { const y = e.touches[0] ? e.touches[0].clientY : touchY; block(e, touchY - y); touchY = y; };
+  // 키로 움직일 팝업 스크롤 영역: 마우스가 올라가 있는 영역(휠과 같다 — 몰입형은 캡처 열·본문 중 마우스 쪽),
+  // 마우스가 스크롤 영역 밖이면 맨 위 팝업에서 가장 긴 영역(본문).
+  let pointerX = -1, pointerY = -1;
+  const onPointer = (e) => { pointerX = e.clientX; pointerY = e.clientY; };
+  function popupScroller(roots) {
+    const inView = pointerX >= 0 && pointerX < innerWidth && pointerY >= 0 && pointerY < innerHeight;
+    const hit = document.elementFromPoint(inView ? pointerX : innerWidth / 2, inView ? pointerY : innerHeight / 2);
+    const root = roots.find(r => hit && r.contains(hit));
+    if (!root || root.id === 'ys-lb') return null;   // 캡처 확대 창은 ←→만 쓴다
+    const scrollable = (el) => /(auto|scroll)/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1;
+    for (let el = hit; el && el !== root.parentElement; el = el.parentElement) if (scrollable(el)) return el;
+    return [...root.querySelectorAll('*')].filter(scrollable).sort((a, b) => b.scrollHeight - a.scrollHeight)[0] || null;
+  }
+  // 포커스가 팝업 밖(보통 body)이거나 팝업 안이라도 스크롤 영역 밖(머리줄 버튼 등)이면 키 스크롤이 갈 곳이 없어
+  // 뒤 화면으로 가거나 아무 일도 없다 — 막고 팝업 본문을 직접 움직인다
+  // (2026-12-08 — 막기만 해서 요약 창·몰입형에서 ↑↓·PageDown·Space가 먹지 않았다).
   const onKey = (e) => {
     if (!['PageDown', 'PageUp', 'End', 'Home', ' ', 'ArrowDown', 'ArrowUp'].includes(e.key)) return;
-    if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const t = e.target;
+    if (t.closest && t.closest('input, textarea, select, [contenteditable="true"]')) return;
     const roots = [...document.querySelectorAll(OPEN)];
-    if (!roots.some(r => r.contains(e.target))) e.preventDefault();
+    const own = roots.find(r => r.contains(t));
+    if (own) {
+      if (e.key === ' ' && t.closest('button, a[href], summary, [role="button"]')) return;   // Space = 버튼 누르기
+      for (let el = t; el && el !== own.parentElement; el = el.parentElement) {
+        if (/(auto|scroll)/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1) return;   // 브라우저 기본 스크롤이 통한다
+      }
+    }
+    e.preventDefault();
+    const sc = popupScroller(roots);
+    if (!sc) return;
+    const page = sc.clientHeight * 0.85;
+    if (e.key === 'Home') sc.scrollTo({ top: 0, behavior: 'smooth' });
+    else if (e.key === 'End') sc.scrollTo({ top: sc.scrollHeight, behavior: 'smooth' });
+    else {
+      const up = e.key === 'ArrowUp' || e.key === 'PageUp' || (e.key === ' ' && e.shiftKey);
+      const arrow = e.key.startsWith('Arrow');   // 화살표는 꾹 누를 때 연달아 오므로 즉시 이동(부드럽게 하면 서로 끊긴다)
+      sc.scrollBy({ top: (up ? -1 : 1) * (arrow ? 60 : page), behavior: arrow ? 'auto' : 'smooth' });
+    }
   };
   function sync() {
     const open = !!document.querySelector(OPEN);
@@ -2935,6 +2970,7 @@ h3 > .sec-edit-btn{margin-left:auto;padding:0 .42em;border:0;border-radius:5px;b
     window[fn]('touchmove', onTouchMove, { passive: false });
     window[fn]('keydown', onKey);
   }
+  document.addEventListener('pointermove', onPointer, { passive: true });
   const start = () => new MutationObserver(sync).observe(document.body,
     { subtree: true, attributes: true, attributeFilter: ['class', 'hidden'] });
   if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
