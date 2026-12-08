@@ -201,3 +201,21 @@ def test_one_day_collection_groups_everything_without_times():
     assert days and days[0]["date"] == "2026-11-18"
     it = next(i for i in days[0]["items"] if i["yt_id"] == "zWeT91uH7LI")
     assert it["time"] == "" and it["time_src"] == ""
+
+
+def test_dec2026_collections_short_titles():
+    """2026-12-09 추가 모음 3건(Fortune Brainstorm AI·WSJ Tech Qatar·AWS re:Invent) 제목 정리 확인."""
+    f = cv.COLLECTIONS["fortune-brainstorm-ai-2026"]
+    assert cv.short_title("A Whole New World | Fortune Brainstorm AI San Francisco 2026", f["match"]) == "A Whole New World"
+
+    w = cv.COLLECTIONS["wsj-tech-qatar-2026"]
+    assert cv.short_title(
+        "Kimbal Musk on Drone Storytelling, Food and the Future of AI #news #musk #wsj",
+        w["match"], tuple(w["strip"]),
+    ) == "Kimbal Musk on Drone Storytelling, Food and the Future of AI"
+
+    a = cv.COLLECTIONS["aws-reinvent-2026"]
+    st = lambda t: cv.short_title(t, a["match"], tuple(a["strip"]))
+    assert st("AWS re:Invent 2026 - CEO Keynote with Matt Garman") == "CEO Keynote with Matt Garman"
+    assert st("AWS re:Invent - Customer Keynote Odyssey Systems") == "Customer Keynote Odyssey Systems"
+    assert st("Title: AWS re:Invent 2026 — Customer and AWS Partner Keynote PixelWerks") == "Customer and AWS Partner Keynote PixelWerks"

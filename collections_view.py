@@ -181,6 +181,67 @@ COLLECTIONS = {
         "start": "2026-12-03",
         "one_day": "2026-12-03",
     },
+    # Fortune Brainstorm AI San Francisco 2026(2026-12-09 사용자 선택). 공식 생중계 다시보기 제목에 행사 이름이 모두
+    # 들어가고 release_timestamp도 있어 Fortune 500 포럼과 같은 방식으로 일자별·방송 시작 시각순 정렬된다.
+    "fortune-brainstorm-ai-2026": {
+        "title": "Fortune Brainstorm AI San Francisco 2026",
+        "subtitle": "샌프란시스코 · 2026년 12월 7~8일",
+        "match": "Fortune Brainstorm AI San Francisco 2026",
+        "playlist": "https://www.youtube.com/playlist?list=PLMtDYjHPOFtY",
+        "tz": "America/Los_Angeles",
+        "start": "2026-12-07",
+    },
+    # WSJ Tech: Qatar 2026(2026-12-09 사용자 선택). 공식 영상 제목에 행사 이름이 없어 include로 공식 재생목록
+    # 10개(큐에 넣은 것만 표시)를 모은다. 해시태그 꼬리(#news #musk #wsj)는 strip으로 뗀다.
+    "wsj-tech-qatar-2026": {
+        "title": "WSJ Tech: Qatar 2026",
+        "subtitle": "도하 · 2026년 11월 30일~12월 2일",
+        "match": "WSJ Tech: Qatar 2026",
+        "strip": (r"\s*(?:#\S+\s*)+$",),
+        "include": (
+            "vdxfkex9_2g",   # Joe Marchese
+            "8-_PHeIzACQ",   # Danny Tang (Hero Esports)
+            "KmYsVM6ukLw",   # Inside The Wall Street Journal
+            "HQbNjYEfQwI",   # Andrew Fox (Powerus)
+            "rhXTvfl97lg",   # A.J. Jones II (Monumental Sports)
+            "2LlR8M0H10A",   # Jonathan Adashek (IBM)
+            "WfMrZp7e3wc",   # Puneet Mehta & Justin Wexler (Netomi)
+            "CzzRKiWrPyM",   # Anant Maheshwari (Honeywell)
+            "wBUzys3xvhI",   # Carolyn Everson
+            "2t0RN4wlrsI",   # Kimbal Musk
+        ),
+        "playlist": "https://www.youtube.com/playlist?list=PLUCTdwSB2t48",
+        "tz": "Asia/Qatar",
+        "start": "2026-11-30",
+    },
+    # AWS re:Invent 2026(2026-12-09 사용자 선택). 메인 키노트 5편 + 고객사 키노트 10편을 include로 모은다
+    # (다른 채널 리뷰 영상 혼입 방지, Odyssey 제목처럼 '2026'이 빠진 공식 영상도 함께 포괄).
+    "aws-reinvent-2026": {
+        "title": "AWS re:Invent 2026",
+        "subtitle": "라스베이거스 · 2026년 11월 30일~12월 4일",
+        "match": "AWS re:Invent 2026 Keynote",
+        "strip": (r"^Title:\s*", r"^AWS re:Invent(?:\s+2026)?\s*[-–—:]\s*"),
+        "include": (
+            "Q4zmoZfJdEs",   # CEO Keynote (Matt Garman)
+            "z8R2Bu9C7y8",   # Data & AI Keynote
+            "0wajYQ2eZGA",   # Technical Innovations Keynote
+            "4AiKCcx825g",   # Developer Keynote
+            "lphJhplchWQ",   # AWS Partner Keynote
+            "P0zrYNksrDM",   # PixelWerks
+            "wJq-MhQyHUI",   # Odyssey Systems
+            "ig5Wg_Z71h0",   # Delta Air Lines
+            "5zH4ZKXGd-g",   # Cox Automotive
+            "PVlm0OOJUkM",   # Marriott
+            "ip0t2PYTe_4",   # Presidio
+            "1g9TFk4Pp0Q",   # Hannes Mühleisen (DuckLabs)
+            "EvcQdDjC7-Y",   # OpenAI (Sam Altman)
+            "QkODLP3nEUM",   # Allianz
+            "4G4IvycqB3g",   # DoorDash (Tony Xu)
+        ),
+        "playlist": "https://www.youtube.com/playlist?list=PLPMQlYqqfdc0",
+        "tz": "America/Los_Angeles",
+        "start": "2026-11-30",
+    },
 }
 
 CACHE_DIR = os.path.join(yt_core.BASE_DIR, "res", "collections")
