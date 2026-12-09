@@ -82,21 +82,36 @@ def judge(term: str, definition: str, senses: list[str]) -> bool | None:
     return m.group(1) == "SAME"
 
 
+# 판정 백엔드 — 1차 DGX Spark(vLLM), 2차 맥 로컬(mlx-serve). 2026-12-09 전사 번역 삭제 때
+# transcript_translator.BACKENDS에서 옮겨 왔다(같은 환경변수 이름·기본값).
+BACKENDS = [
+    ("spark", os.environ.get("QWEN_BASE_URL", "http://192.168.1.125:8000/v1"), os.environ.get("QWEN_MODEL", "qwen3.8-27b")),
+    ("omlx", os.environ.get("OMLX_BASE_URL", "http://127.0.0.1:8080/v1"), os.environ.get("OMLX_MODEL", "Qwen3.8-27B-oQ6-mtp8")),
+]
+LOCAL_TIMEOUT = int(os.environ.get("QWEN_TIMEOUT", "900"))
+
+
+def _is_conn_error(msg: str) -> bool:
+    """연결 계열 실패면 다음 백엔드(맥)로 넘어간다 — 그 밖의 오류는 판정 불가로 끝낸다."""
+    m = msg.lower()
+    return "connection" in m or "timeout" in m or "refused" in m or "unreachable" in m
+
+
 def _ask(user: str, term: str) -> str | None:
     """Spark → oMLX 순서로 묻는다. 추론(thinking)을 켠다 — 끄면 표현만 다른 같은 뜻을 '다름'으로
     자주 오판했다(2026-10-30 실측: 15건 중 14건 오판 → 추론 켜고 경계 사례 7건 전부 정답, 건당 5~30초).
     판정은 백그라운드라 지연은 괜찮다. 둘 다 안 되면 None."""
     try:
         import llm_gateway
-        import transcript_translator as tt
+        from openai import OpenAI
     except Exception:  # noqa: BLE001 — 판정은 부가 기능, 실패하면 예전처럼 뺀다
         return None
-    for idx, (_name, base, model) in enumerate(tt.BACKENDS):
+    for _name, base, model in BACKENDS:
         try:
             with llm_gateway.llm_track("local", model, purpose="term_sense", title=term,
                                        reasoning="think", backend="http",
                                        host=llm_gateway.local_host_label(base)) as call:
-                r = tt._client(idx).chat.completions.create(
+                r = OpenAI(base_url=base, api_key="none", timeout=LOCAL_TIMEOUT).chat.completions.create(
                     model=model,
                     messages=[{"role": "system", "content": _SYSTEM}, {"role": "user", "content": user}],
                     max_tokens=4000, temperature=0.0,
@@ -104,7 +119,7 @@ def _ask(user: str, term: str) -> str | None:
                 llm_gateway.llm_record_openai(call, r)
             return (r.choices[0].message.content or "").strip()
         except Exception as e:  # noqa: BLE001
-            if not tt._is_conn_error(str(e)):
+            if not _is_conn_error(str(e)):
                 return None
     return None
 

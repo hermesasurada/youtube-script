@@ -2635,49 +2635,21 @@ def test_keyframe_vision_calls_log_rows(llm_db, monkeypatch):
     assert rows[2]["input_tokens"] == 17566
 
 
-class _FakeOpenAIClient:
-    """openai SDK 응답 모양만 흉내 낸다(model/usage/choices)."""
-    def __init__(self):
-        from types import SimpleNamespace as NS
-        usage = NS(prompt_tokens=100, completion_tokens=50, prompt_tokens_details=None)
-        choice = NS(message=NS(content="번역문"), finish_reason="stop")
-        resp = NS(choices=[choice], usage=usage, model="qwen3.8-27b")
-        self.chat = NS(completions=NS(create=lambda **kw: resp))
-
-
-def test_transcript_translator_logs_local_call(llm_db, monkeypatch):
-    import transcript_translator as tt
-    monkeypatch.setattr(tt, "_client", lambda idx=0: _FakeOpenAIClient())
-    monkeypatch.setattr(tt, "_active", 0)
-    out = tt.translate_chunk("[0:00] hello", title="영상 F [청크 1/3]")
-    assert out == "번역문"
-    row = _llm_rows(llm_db)[0]
-    assert (row["provider"], row["model"], row["reasoning"], row["purpose"], row["title"],
-            row["host"], row["input_tokens"], row["output_tokens"], row["status"]) == \
-        ("local", "qwen3.8-27b", "no-think", "translate", "영상 F [청크 1/3]",
-         "192.168.1.125:8000", 100, 50, "ok")
-    assert tt._title_from_head("---\na: 1\n---\n# 영상 제목\n", "/x/y.md") == "영상 제목"
-    assert tt._title_from_head("", "/x/y.md") == "y.md"
 
 
 def test_llm_logging_never_breaks_the_work(tmp_path, monkeypatch):
     """(a) llm_log 모듈 부재, (b) DB 경로 기록 불가 — 두 경우 모두 본업 결과가 그대로다."""
-    import transcript_translator as tt
     monkeypatch.setattr(yt_core, "GROK_BIN", "/bin/echo")
     monkeypatch.setattr(llm_gateway, "run_command",
                         lambda args, **kw: llm_gateway.ProcessResult(0, json.dumps(dict(_GROK_ENV, text="# 요약\n\n본문")), ""))
     monkeypatch.setattr(llm_gateway, "resolve_codex_bin", lambda: "/bin/echo")
-    monkeypatch.setattr(tt, "_client", lambda idx=0: _FakeOpenAIClient())
-    monkeypatch.setattr(tt, "_active", 0)
     expected_grok = yt_summary._summarize_with_grok("prompt", title="T")
     expected_gpt = yt_summary._summarize_with_gpt("prompt", title="T")
-    expected_tr = tt.translate_chunk("hello", title="T")
 
     # (a) 모듈을 못 찾은 상태
     monkeypatch.setattr(llm_gateway, "llm_log", None)
     assert yt_summary._summarize_with_grok("prompt", title="T") == expected_grok
     assert yt_summary._summarize_with_gpt("prompt", title="T") == expected_gpt
-    assert tt.translate_chunk("hello", title="T") == expected_tr
     assert llm_gateway.unwrap_grok_json(json.dumps(_GROK_ENV))[0] == "ok\n"
     monkeypatch.undo()
 
@@ -2686,13 +2658,10 @@ def test_llm_logging_never_breaks_the_work(tmp_path, monkeypatch):
     monkeypatch.setattr(llm_gateway, "run_command",
                         lambda args, **kw: llm_gateway.ProcessResult(0, json.dumps(dict(_GROK_ENV, text="# 요약\n\n본문")), ""))
     monkeypatch.setattr(llm_gateway, "resolve_codex_bin", lambda: "/bin/echo")
-    monkeypatch.setattr(tt, "_client", lambda idx=0: _FakeOpenAIClient())
-    monkeypatch.setattr(tt, "_active", 0)
     monkeypatch.setenv("HERMES_LLM_LOG_DB", "/dev/null/x/calls.db")
     monkeypatch.delenv("HERMES_LLM_LOG_DISABLED", raising=False)
     assert yt_summary._summarize_with_grok("prompt", title="T") == expected_grok
     assert yt_summary._summarize_with_gpt("prompt", title="T") == expected_gpt
-    assert tt.translate_chunk("hello", title="T") == expected_tr
 
 
 def test_model_label_formats_claude_ids(monkeypatch):

@@ -1,43 +1,14 @@
-"""youtube-script 타임존(6시간 재시도)·/health·v28 인덱스·마크다운 XSS 새니타이징 회귀 테스트."""
+"""youtube-script /health·v28 인덱스·마크다운 XSS 새니타이징 회귀 테스트."""
 from __future__ import annotations
 
 import logging
 import subprocess
-from datetime import datetime, timedelta
 from pathlib import Path
 
 import db
 import yt_web
 
 
-def test_translation_candidates_uses_local_time_for_6h_retry(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "index.db"))
-    db.close_conn()
-    db.init()
-    try:
-        conn = db._conn()
-        now = datetime.now()
-        # 7시간 전(로컬 KST) 실패: 6시간 지났으므로 재시도 대상이어야 한다.
-        old_ts = (now - timedelta(hours=7)).strftime("%Y-%m-%d %H:%M:%S")
-        # 2시간 전(로컬 KST) 실패: 아직 6시간 안 지났으므로 제외되어야 한다.
-        recent_ts = (now - timedelta(hours=2)).strftime("%Y-%m-%d %H:%M:%S")
-        for yt_id, ts in (("vid_old", old_ts), ("vid_recent", recent_ts)):
-            conn.execute(
-                """INSERT INTO items(md_path, date, stem, title, yt_id, mtime_md, indexed_at)
-                   VALUES(?, '20261129', ?, ?, ?, 1.0, 1.0)""",
-                (f"20261129/{yt_id}.md", yt_id, yt_id, yt_id),
-            )
-            conn.execute(
-                """INSERT INTO transcript_translation(yt_id, status, error, updated_at)
-                   VALUES(?, 'failed', 'Connection timeout', ?)""",
-                (yt_id, ts),
-            )
-        conn.commit()
-        cands = [r["yt_id"] for r in db.translation_candidates(limit=10)]
-        assert "vid_old" in cands
-        assert "vid_recent" not in cands
-    finally:
-        db.close_conn()
 
 
 def test_v28_indexes_created_on_migration(tmp_path, monkeypatch):

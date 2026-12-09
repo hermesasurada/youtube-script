@@ -3,7 +3,6 @@ import os
 
 import app
 import notation
-import transcript_translator as tt
 import yt_summary
 import yt_titles
 
@@ -41,7 +40,7 @@ def test_title_translation_normalizes_only_foreign_sources():
     assert "Anthropic가 ×" in p
 
 
-def test_three_prompts_share_original_brand_rule():
+def test_summary_prompts_share_original_brand_rule():
     root = os.path.dirname(app.__file__)
     for name in ("prompt.txt", "prompt_default.txt"):
         text = open(os.path.join(root, name), encoding="utf-8").read()
@@ -52,17 +51,8 @@ def test_three_prompts_share_original_brand_rule():
         assert "본문에 풀네임이나 역할이 나와도 해설한다" in text
         assert "별표 없는 각주, 각주 없는 별표를 만들지 않는다" in text
         assert "플라이휠, 모라토리엄, 임베딩" in text
-    sp = tt.SYSTEM_PROMPT
-    assert "엔비디아, 구글, 테슬라, 유튜브)도 원문으로" in sp
-    assert "Neocloud" in sp and "데이터 비누지" in sp and "Groq" in sp
 
 
-def test_translation_glossary_carries_names_across_chunks():
-    parts = ["[00:00] David Friedberg와 Chamath Palihapitiya가 나왔다. David Friedberg는",
-             "[05:00] Jason Calacanis가 진행한다"]
-    g = tt.proper_noun_glossary(parts)
-    assert g[0] == "David Friedberg" and "Chamath Palihapitiya" in g and "Jason Calacanis" in g
-    assert tt.proper_noun_glossary(["UCESLZhusAkFfsNsApnjF1 채널"]) == []
 
 
 def test_ambiguous_names_are_left_to_the_model():
@@ -89,9 +79,6 @@ def test_summary_protection_spans_lines_and_particles_cross_bold():
     assert notation.normalize("**구글**이") == "**Google**이"
 
 
-def test_glossary_keeps_all_caps_and_lowercase_led_names():
-    g = tt.proper_noun_glossary(["NVIDIA·NASA·AMD·IBM·xAI·OpenAI 그리고 GPU, CEO David Friedberg"])
-    assert g == ["NVIDIA", "NASA", "AMD", "IBM", "xAI", "OpenAI", "David Friedberg"]
 
 
 def test_footnote_title_rule_matches_viewer_normalization():
@@ -100,7 +87,6 @@ def test_footnote_title_rule_matches_viewer_normalization():
     text = open(os.path.join(root, "prompt.txt"), encoding="utf-8").read()
     assert "`비추력 (specific impulse)`" not in text
     assert "`flywheel`, `specific impulse`처럼 원어만" in text
-    assert "이번 원문에 더 분명한 철자가 나오면 원문을 우선" in open(tt.__file__, encoding="utf-8").read()
 
 
 def test_finance_and_chip_names_added_2026_11_28():

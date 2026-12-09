@@ -343,6 +343,13 @@ def _v28(c) -> None:
     c.execute("PRAGMA user_version = 28")
 
 
+def _v29(c) -> None:
+    # v29: 전사 전문 번역 기능 삭제(2026-12-09 사용자 지시 "기능 삭제하고 과거데이터도 백업없이 삭제") —
+    # v10이 만든 진행 상태 테이블을 지운다. 새 DB는 v10에서 만들고 여기서 바로 지운다.
+    c.execute("DROP TABLE IF EXISTS transcript_translation")
+    c.execute("PRAGMA user_version = 29")
+
+
 MIGRATIONS = [
     (1, _v1),
     (2, _v2),
@@ -371,4 +378,5 @@ MIGRATIONS = [
     (26, _v26),
     (27, _v27),
     (28, _v28),
+    (29, _v29),
 ]
