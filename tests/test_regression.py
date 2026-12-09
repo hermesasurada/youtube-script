@@ -3002,7 +3002,7 @@ def test_term_tips_are_screen_only():
         body = common[common.index(fn):][:2500]
         assert "termNotesToTips" not in body, fn
     assert "    termNotesToTips,\n" in common and "_setupTermTipUI();" in common
-    sites = {"static/js/index-summary.js": 3, "static/js/mobile.js": 2, "static/js/collection.js": 1}
+    sites = {"static/js/index-summary.js": 3, "static/js/mobile.js": 2}
     for path, n in sites.items():
         src = open(os.path.join(project, path), encoding="utf-8").read()
         assert src.count("YS.termNotesToTips(") == n, path

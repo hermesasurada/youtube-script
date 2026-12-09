@@ -1,18 +1,18 @@
-"""영상 모음 — 한 행사·시리즈 영상만 따로 모아 일자별·시간순으로 고르는 페이지(2026-11-19 사용자 지시
-'포츈500 포럼건 영상들만 따로 모아서, 선택해서 볼 수 있는 페이지').
+"""영상 모음 — 한 행사·시리즈 영상만 따로 묶는 정의(2026-11-19 사용자 지시 '포츈500 포럼건 영상들만 따로 모아서').
+
+쓰는 곳은 둘이다: 이력 화면 채널 팝업의 '영상 모음' 탭(`/collections/members`, 최신순)과 공개 사본(`collection_publish.py`).
+PC 헤더·폰 상단 바의 '영상 모음' 페이지(/collections, /collection/<slug>)는 2026-12-09 사용자 지시로 지웠다.
 
 모음은 아래 `COLLECTIONS`에 한 줄씩 둔다. 영상은 제목에 `match` 문구가 들어간 것을 이력(items)과 처리 큐
-(watch_queue, 아직 처리 전·실패)에서 모은다. 순서는 생중계 시작 시각(yt-dlp `release_timestamp`, 없으면
-`timestamp`)을 행사 현지 시간대(`tz`)로 바꿔 일자별로 묶는다 — 이력에는 게시일(날짜)밖에 없어 같은 날
-세션끼리 순서를 정할 수 없기 때문이다. 시각은 영상마다 한 번 받아 `res/collections/<slug>.json`에 둔다
-(백그라운드, 한 번에 한 모음만). 시각을 아직 모르면 게시일로 그날 맨 뒤에 둔다.
+(watch_queue, 아직 처리 전·실패)에서 모은다. 순서는 생중계 시작 시각을 행사 현지 시간대(`tz`)로 바꿔 일자별로 묶는다.
+시각은 `res/collections/<slug>.json`에 남은 값(지운 모음 페이지가 yt-dlp `release_timestamp`로 받아 두던 것)이나
+`schedule`을 쓰고, 모르면 게시일로 그날 맨 뒤에 둔다.
 """
 from __future__ import annotations
 
 import json
 import os
 import re
-import threading
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -245,8 +245,6 @@ COLLECTIONS = {
 }
 
 CACHE_DIR = os.path.join(yt_core.BASE_DIR, "res", "collections")
-_fill_lock = threading.Lock()
-_filling: set[str] = set()
 
 
 def get(slug: str) -> dict | None:
@@ -289,59 +287,12 @@ def _load_cache(slug: str) -> dict:
         return {}
 
 
-def _save_cache(slug: str, data: dict) -> None:
-    os.makedirs(CACHE_DIR, exist_ok=True)
-    tmp = _cache_path(slug) + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1, sort_keys=True)
-    os.replace(tmp, _cache_path(slug))
-
-
-def _fetch_start_ts(yt_id: str) -> int | None:
-    """생중계 시작 시각(없으면 게시 시각) — 실패하면 None(다음 기회에 다시)."""
-    import yt_dlp
-    opts = {"quiet": True, "skip_download": True, "no_warnings": True, "socket_timeout": 30}
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(f"https://www.youtube.com/watch?v={yt_id}", download=False)
-    ts = info.get("release_timestamp") or info.get("timestamp")
-    return int(ts) if ts else None
-
-
-def _fill_missing(slug: str, ids: list[str]) -> None:
-    try:
-        for yt_id in ids:
-            try:
-                ts = _fetch_start_ts(yt_id)
-            except Exception:  # noqa: BLE001 — 비공개 전환·네트워크 오류는 게시일 순서로 남긴다
-                ts = None
-            if ts:
-                with _fill_lock:
-                    cache = _load_cache(slug)
-                    cache[yt_id] = ts
-                    _save_cache(slug, cache)
-    finally:
-        with _fill_lock:
-            _filling.discard(slug)
-
-
-def _schedule_fill(slug: str, ids: list[str]) -> bool:
-    if not ids:
-        return False
-    with _fill_lock:
-        if slug in _filling:
-            return True
-        _filling.add(slug)
-    threading.Thread(target=_fill_missing, args=(slug, ids), daemon=True,
-                     name=f"collection-ts-{slug}").start()
-    return True
-
-
 def _like(match: str) -> str:
     return "%" + match.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
-def items(slug: str, *, fill: bool = True) -> dict | None:
-    """모음 화면 자료 — {collection, days:[{date,label,items:[…]}], counts, filling}. 없는 모음은 None."""
+def items(slug: str) -> dict | None:
+    """모음 자료 — {collection, days:[{date,label,items:[…]}], counts}. 없는 모음은 None."""
     c = get(slug)
     if not c:
         return None
@@ -401,8 +352,6 @@ def items(slug: str, *, fill: bool = True) -> dict | None:
         if c.get("one_day"):            # 하루 행사인데 세션 시각을 모른다 — 한 날에 묶고 시각은 숨긴다(순서는 업로드 순)
             it["day"], it["time"], it["time_src"] = c["one_day"], "", ""
 
-    missing = [it["yt_id"] for it in out if it["ts"] is None and it["yt_id"] not in schedule]
-    filling = _schedule_fill(slug, missing) if fill else False
 
     def key(it):
         return (it["day"] or "9999", it["ts"] is None, it["ts"] or 0, it["short_title"])
@@ -420,17 +369,9 @@ def items(slug: str, *, fill: bool = True) -> dict | None:
         "days": days,
         "counts": {"total": len(out), "done": len(done), "read": sum(1 for it in done if it["is_read"]),
                    "waiting": len(out) - len(done)},
-        "filling": filling,
     }
 
 
-def summaries() -> list[dict]:
-    """모음 목록(모음 고르기 화면) — 이름·편수·표지 썸네일."""
-    out = []
-    for slug in COLLECTIONS:
-        data = items(slug, fill=False) or {}
-        first = next((it for d in data.get("days", []) for it in d["items"]), None)   # 맨 앞 영상 썸네일을 표지로
-        out.append({"slug": slug, "title": COLLECTIONS[slug]["title"],
-                    "subtitle": COLLECTIONS[slug].get("subtitle", ""), "counts": data.get("counts", {}),
-                    "cover": first["yt_id"] if first else ""})
-    return out
+def newest_first() -> list[str]:
+    """채널 팝업 '영상 모음' 탭 순서 — 행사 시작일(`start`) 최신순, 같은 날이면 나중에 더한 모음 먼저(2026-12-09 사용자 지시)."""
+    return sorted(reversed(list(COLLECTIONS)), key=lambda s: COLLECTIONS[s].get("start") or "", reverse=True)

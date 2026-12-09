@@ -121,7 +121,6 @@ def _restrict_remote_access():
             or p.startswith("/channels")   # 채널 자동 모니터 조회/토글(모바일 원격 관리)
             or p.startswith("/queue/")     # 처리 큐 조회/추가/순서변경(원격 관리 허용)
             or p.startswith("/m/")
-            or p == "/collections" or (p.startswith("/collection/") and not p.endswith("/public-render"))   # 영상 모음(2026-11-19, 폰에서도 본다; public-render는 로컬 전용)
             or p.startswith("/static/")
             or p.startswith("/reader-fonts/")  # 공용 본문 글꼴 — 빠지면 폰에서 글꼴이 전부 대체 글꼴로 나온다(2026-10-30)
             or p.startswith("/sframe/")

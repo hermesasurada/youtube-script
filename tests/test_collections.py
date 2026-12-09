@@ -1,4 +1,5 @@
-"""영상 모음(2026-11-19) — 제목으로 모으기·일자별 시간순·처리 전 영상·라우트·요약 바로 열기 배선."""
+"""영상 모음(2026-11-19) — 제목으로 모으기·일자별 시간순·처리 전 영상·채널 팝업 탭 자료·공개 사본.
+모음 페이지(/collections, /collection/<slug>)는 2026-12-09 사용자 지시로 지웠다."""
 import json
 import os
 
@@ -30,8 +31,6 @@ def test_collection_groups_by_local_day_and_start_time(tmp_path, monkeypatch):
     # 디트로이트(UTC-5) 기준: aaa 11-16 17:00, bbb 11-16 09:00, ccc 11-17 10:00
     (tmp_path / "fortune500-2026.json").write_text(json.dumps(
         {"aaa": 1794866400, "bbb": 1794837600, "ccc": 1794927600}), encoding="utf-8")
-    scheduled = []
-    monkeypatch.setattr(cv, "_schedule_fill", lambda slug, ids: scheduled.extend(ids) or bool(ids))
 
     data = cv.items("fortune500-2026")
     days = data["days"]
@@ -41,7 +40,6 @@ def test_collection_groups_by_local_day_and_start_time(tmp_path, monkeypatch):
     assert all(it["yt_id"] != "zzz" for d in days for it in d["items"])          # 제목이 안 맞으면 빠진다
     waiting = [it for d in days for it in d["items"] if it["yt_id"] == "ddd"][0]
     assert waiting["state"] == "pending" and waiting["item_id"] is None          # 처리 전은 큐에서
-    assert scheduled == ["ddd"]                                                  # 시각 모르는 것만 받으러 간다
     assert data["counts"] == {"total": 4, "done": 3, "read": 1, "waiting": 1}
 
 
@@ -51,40 +49,17 @@ def test_short_title_strips_event_name():
     assert cv.short_title("제목만", m) == "제목만"
 
 
-def test_collection_routes_and_remote_access():
-    client = app.app.test_client()
-    r = client.get("/collections")                                               # 모음이 하나여도 고르는 화면을 거친다
-    assert r.status_code == 200 and 'href="/collection/fortune500-2026"' in r.get_data(as_text=True)
-    assert client.get("/collection/없는모음").status_code == 404
-    assert client.get("/collection/없는모음/items").status_code == 404
-    # 원격(폰)에서도 모음 페이지가 열리고, 서버가 이력 화면을 기기에 맞게 돌려보낼 때 질의 문자열은 그대로 넘긴다
-    remote = {"REMOTE_ADDR": "100.64.0.9"}
-    phone = {"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile"}
-    assert client.get("/collection/fortune500-2026", environ_base=remote).status_code == 200
-    r = client.get("/?open=5&from=fortune500-2026", environ_base=remote, headers=phone)
-    assert r.status_code == 302 and r.headers["Location"].endswith("/m?open=5&from=fortune500-2026")
-
-
-def test_collection_page_opens_summaries_in_page():
-    """카드를 누르면 이력 화면 팝업이 아니라 모음 페이지 안(왼쪽 목록 + 오른쪽 요약)에서 연다(2026-11-19 사용자 지시)."""
+def test_collection_pages_are_removed():
+    """PC 헤더·폰 상단 바의 '영상 모음' 페이지는 지웠다(2026-12-09 사용자 지시) — 모음은 채널 팝업 탭에서만 고른다."""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     read = lambda p: open(os.path.join(root, p), encoding="utf-8").read()
-    js = read("static/js/collection.js")
-    assert 'href="?v=${it.item_id}"' in js and "history.pushState({colView: 1}" in js   # 카드 → 보기(뒤로가기로 카드 화면)
-    for call in ("YS.apiSummaryContent", "YS.renderMarkdown", "YS.applyTitleTranslation", "YS.stripSummaryPopupChrome",
-                 "YS.setupStickySummarySections", "YS.decoratePeople", "YS.attachSummaryNotes", "YS.apiMarkRead"):
-        assert call in js                                                         # 요약 창과 같은 렌더·읽음 처리
-    assert "i.ytimg.com/vi/${yt}/hqdefault.jpg" in js                             # 생중계 영상의 서버 썸네일은 방송 전 그림
-    css = read("static/css/collection.css")
-    assert "grid-template-columns: repeat(2, minmax(0, 1fr))" in css and "aspect-ratio: 16 / 9" in css
-    page = app.app.test_client().get("/collection/fortune500-2026").get_data(as_text=True)
-    assert 'id="col-side"' in page and 'id="sum-panel-body"' in page and "/static/js/collection.js" in page
-    # 이력 화면으로 넘겨 팝업을 띄우던 옛 배선은 지웠다
-    for p in ("static/js/common.js", "static/js/index-boot.js", "static/js/index-summary.js", "static/js/mobile.js"):
-        assert "collectionDeepLink" not in read(p) and "_collectionReturn" not in read(p)
-    assert 'href="/collections"' in read("templates/index.html") and 'href="/collections"' in read("templates/mobile.html")
+    client = app.app.test_client()
+    for path in ("/collections", "/collection/fortune500-2026", "/collection/fortune500-2026/items"):
+        assert client.get(path).status_code == 404, path
+    for p in ("templates/collection.html", "static/js/collection.js", "static/css/collection.css"):
+        assert not os.path.exists(os.path.join(root, p)), p
+    assert "/collections\"" not in read("templates/index.html") and 'id="collections-btn"' not in read("templates/mobile.html")
     assert 'id="refresh-btn"' not in read("templates/mobile.html")                # 폰 상단 새로고침 버튼은 삭제(당겨서 새로고침)
-
 
 
 # ── 공개 사본(collection_publish, 2026-11-19) ──
@@ -155,7 +130,6 @@ def test_schedule_overrides_upload_time_and_days_count_from_start(tmp_path, monk
     monkeypatch.setattr(cv, "CACHE_DIR", str(tmp_path))
     # 새 영상은 업로드 시각만 안다: 2026-11-19 10:00 CST
     (tmp_path / "tomorrowx-2026.json").write_text(json.dumps({"newone": 1795104000}), encoding="utf-8")
-    monkeypatch.setattr(cv, "_schedule_fill", lambda slug, ids: bool(ids))
     days = cv.items("tomorrowx-2026")["days"]
     assert [(d["label"], d["date"]) for d in days] == [("1일차", "2026-11-17"), ("2일차", "2026-11-18"), ("3일차", "2026-11-19")]
     lisa = days[0]["items"][0]
@@ -184,11 +158,13 @@ def test_semafor_short_titles_strip_event_name_in_every_position():
 
 
 def test_collections_members_lists_item_ids():
-    """채널 팝업 '영상 모음' 탭(2026-11-22): 모음마다 이름과 요약된 이력 id 목록."""
+    """채널 팝업 '영상 모음' 탭(2026-11-22): 모음마다 이름과 이력 id 목록 — 행사 시작일 최신순(2026-12-09)."""
     import app
     d = app.app.test_client().get("/collections/members").get_json()
     slugs = [c["slug"] for c in d["collections"]]
-    assert slugs == list(cv.COLLECTIONS)
+    assert sorted(slugs) == sorted(cv.COLLECTIONS) and slugs == cv.newest_first()
+    starts = [cv.COLLECTIONS[s]["start"] for s in slugs]
+    assert starts == sorted(starts, reverse=True)
     assert all(isinstance(c["item_ids"], list) and c["title"] for c in d["collections"])
 
 
@@ -196,7 +172,7 @@ def test_one_day_collection_groups_everything_without_times():
     """DealBook(2026-11-22): 세션 시각을 모르는 하루 행사 — 한 날에 묶고 시각은 숨긴다."""
     db.init()
     db.enqueue_video("zWeT91uH7LI", "https://youtu.be/zWeT91uH7LI", "Elon Musk Says He’s ‘Not MAGA’", "manual")
-    d = cv.items("dealbook-2026", fill=False)
+    d = cv.items("dealbook-2026")
     days = [x for x in d["days"] if any(i["yt_id"] == "zWeT91uH7LI" for i in x["items"])]
     assert days and days[0]["date"] == "2026-11-18"
     it = next(i for i in days[0]["items"] if i["yt_id"] == "zWeT91uH7LI")

@@ -146,7 +146,7 @@ header h1 em {
 }
 .theme-btn:hover { color: var(--text); border-color: var(--border-strong); background: var(--surface2); }
 .theme-slot { margin-left: auto; display: inline-flex; }
-/* 영상 모음 버튼(2026-11-19) — 색상 모드 버튼 바로 왼쪽 */
+/* 로고 줄 도구 버튼(큐·설정·프롬프트) — 색상 모드 버튼 바로 왼쪽 */
 .hdr-tools { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
 .hdr-coll-btn { background: none; font-family: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px;
   border: 1px solid var(--border); border-radius: var(--radius); color: var(--muted); font-size: var(--fs-md);

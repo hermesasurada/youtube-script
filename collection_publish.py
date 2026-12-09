@@ -74,7 +74,7 @@ def _day_label(d: str) -> str:
 
 def _done_items(slug: str) -> tuple[dict, list[dict]]:
     """모음 자료 + 요약이 있는 영상(요약 경로·번역 제목·원본 주소 포함)."""
-    data = collections_view.items(slug, fill=False) or {}
+    data = collections_view.items(slug) or {}
     conn = db._conn()
     out = []
     for day in data.get("days", []):
