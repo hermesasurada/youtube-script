@@ -10,8 +10,8 @@ yt 설정창에 붙여줘. 내가 골라 쓸게. 60분 이상 영상은 자동�
   초당 25토큰인 오디오는 66분이 넘으면 한 요청에 못 들어간다.
 - Gemini 결과는 whisper JSON과 같은 모양(`transcription[].text/offsets`)으로 `<오디오>.json`에 써서
   뒤 단계(시각 마커·말 없는 영상 판정·붕괴 판정·저장)를 그대로 탄다.
-- 무료 키는 `GEMINI_FREE_ENV`(기본 ~/.hermes/gemini-free.env), 유료 키는 기존 연결(`gemini_api.api_key()` —
-  ~/.hermes/gemini.env)이다. 키는 헤더로만 보내고 로그·이력·화면에 남기지 않는다.
+- 무료 키는 `GEMINI_FREE_ENV`(기본 ~/.hermes/.env — hermes 에이전트용 Google 키, 2026-12-11 사용자 결정), 유료 키는
+  기존 연결(`gemini_api.api_key()` — ~/.hermes/gemini.env)이다. 키는 헤더로만 보내고 로그·이력·화면에 남기지 않는다.
 """
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ UPLOAD_URL = "https://generativelanguage.googleapis.com/upload/v1beta/files"
 FILES_URL = "https://generativelanguage.googleapis.com/v1beta/"
 INLINE_MAX = 14 * 1024 * 1024            # base64는 4/3배 — 요청 20MB 한도 안쪽만 인라인, 나머지는 Files API
 REQUEST_TIMEOUT = int(os.environ.get("GEMINI_ASR_TIMEOUT", "1800"))
-FREE_ENV = os.path.expanduser(os.environ.get("GEMINI_FREE_ENV", "~/.hermes/gemini-free.env"))
+FREE_ENV = os.path.expanduser(os.environ.get("GEMINI_FREE_ENV", "~/.hermes/.env"))   # 2026-12-11 사용자 결정: hermes 키
 _AUDIO_MIME = {".mp3": "audio/mp3", ".m4a": "audio/m4a", ".wav": "audio/wav", ".flac": "audio/flac",
                ".ogg": "audio/ogg", ".opus": "audio/opus", ".webm": "audio/webm", ".aac": "audio/aac"}
 
