@@ -174,7 +174,7 @@ _META_KEYS = [
 _MD_META_ORDER = [
     "title", "uploader", "channel", "channel_url",
     "duration", "clip_start", "upload_date", "webpage_url", "id",
-    "categories", "tags", "source_file",
+    "categories", "tags", "source_file", "transcriber",
 ]
 
 _duration_cache: dict[str, tuple[float, float]] = {}

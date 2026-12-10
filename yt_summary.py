@@ -17,6 +17,7 @@ import term_senses
 import name_fix
 import llm_gateway
 import llm_runners
+import yt_asr
 import yt_core
 import yt_models
 import yt_titles
@@ -323,6 +324,29 @@ def _model_line(label: str, note: str = "") -> str:
     return f"<!--SUMMARY_MODEL:{label}{tail}-->\n\n"
 
 
+def transcriber_label(value: str) -> str:
+    """전사 슬롯 값 → 요약 화면 표시 이름. 'Gemini Transcribe 1 · 유료'·'Whisper large-v3 · 맥미니'의 ' · …'를 뗀다."""
+    return yt_asr.label_of(value).split(" · ")[0].strip()
+
+
+def _transcriber_line(save_path: str | None) -> str:
+    """'전사 모델' 마커(2026-12-11 사용자 지시 '요약페이지에 전사모델도 같이 메타정보로 표기. gemini는 무료/유료 구분X').
+    짝이 되는 전사 md의 frontmatter `transcriber`(yt_jobs가 남긴 슬롯 값)를 표시 이름으로 바꿔 심는다. common.js가
+    요약 모델 칩 옆 칩으로 렌더한다. 표시 이름은 모델만(Gemini 무료·유료, whisper 실행 기기는 뗀다). 전사 md에 기록이
+    없으면 whisper로 본다 — 전사 슬롯(2026-12-11) 전에는 whisper뿐이었다(사용자 지시 '기존 영상은 모두 whisper로')."""
+    md = _md_from_summary_path(save_path) if save_path else None
+    if not md:
+        return ""
+    try:
+        with open(md, encoding="utf-8", errors="replace") as f:
+            meta = document_io.parse_frontmatter(f.read(8192))
+        value = str((meta or {}).get("transcriber") or "").strip() or yt_asr.WHISPER_VALUE
+    except Exception:  # noqa: BLE001 — 표시용 부가 정보, 요약 저장을 막지 않는다
+        return ""
+    label = transcriber_label(value)
+    return f"<!--TRANSCRIBE_MODEL:{label}-->\n\n" if label else ""
+
+
 def _compress_line(summary_body: str, transcript_chars: int) -> str:
     """요약/전사 압축률 마커. common.js가 '🗜 원문 대비 N%' 칩으로 렌더."""
     if not transcript_chars or not summary_body:
@@ -433,7 +457,7 @@ def _summarize_ordered(prompt: str, save_path: str | None, model_order=None,
 
     def save_full(body: str, label: str) -> tuple[str, str]:
         cline = _compress_line(body, transcript_chars)
-        full = _model_line(label) + cline + body
+        full = _model_line(label) + _transcriber_line(save_path) + cline + body
         if save_path:
             try:
                 document_io.atomic_write_text(save_path, full)
@@ -566,7 +590,7 @@ def _summarize_with_claude(prompt: str, save_path: str | None, *, skip_claude: b
             yield "event: reset\ndata: \"\"\n\n"
             log.info("summarize grok 성공 (%d자)", len(gtext))
             grok_label = yt_models._model_label(yt_core.GROK_MODEL or llm_gateway.resolve_grok_default_model() or "grok")
-            full = (_model_line(grok_label)
+            full = (_model_line(grok_label) + _transcriber_line(save_path)
                     + _compress_line(gtext, transcript_chars) + gtext)
             yield f"data: {json.dumps(full)}\n\n"
             if save_path:
@@ -613,7 +637,8 @@ def _summarize_with_claude(prompt: str, save_path: str | None, *, skip_claude: b
         return
     body = _rebuild_brief(body, "opus", yt_models._claude_model(), title, brief)
     cline = _compress_line(body, transcript_chars)
-    full = _model_line(yt_models._model_label(used_model or yt_models._claude_model())) + cline + body
+    full = (_model_line(yt_models._model_label(used_model or yt_models._claude_model())) + _transcriber_line(save_path)
+            + cline + body)
     if body != cleaned and outcome.chunks:
         yield "event: reset\ndata: \"\"\n\n"
         yield f"data: {json.dumps(full)}\n\n"

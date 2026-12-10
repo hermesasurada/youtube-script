@@ -2968,3 +2968,19 @@ def test_term_tips_are_screen_only():
         assert src.count("YS.termNotesToTips(") == n, path
         assert src.count("YS.termNotesToTips(") == src.count("YS.decoratePeople("), path
     assert ".term-tip, .kf-strip" in common                      # 인명 소개는 용어 표시 안을 건너뛴다
+
+
+def test_transcriber_marker_on_summary(tmp_path, monkeypatch):
+    """2026-12-11 사용자 지시: 요약 화면 메타에 전사 모델 표기, Gemini 무료·유료 구분 없음, 기존 영상은 whisper."""
+    res, summ = tmp_path / "res", tmp_path / "summary"
+    (res / "20261211").mkdir(parents=True)
+    (summ / "20261211").mkdir(parents=True)
+    monkeypatch.setattr(yt_core, "RES_DIR", str(res))
+    monkeypatch.setattr(yt_core, "SUMMARY_DIR", str(summ))
+    md = res / "20261211" / "a.md"
+    md.write_text("---\ntitle: A\ntranscriber: gemini/free/gemini-transcribe-1\n---\n\n# A\n", encoding="utf-8")
+    assert yt_summary._transcriber_line(str(summ / "20261211" / "a.md")) == "<!--TRANSCRIBE_MODEL:Gemini Transcribe 1-->\n\n"
+    md.write_text("---\ntitle: A\n---\n\n# A\n", encoding="utf-8")                       # 기록 없음 = 슬롯 전 whisper
+    assert yt_summary._transcriber_line(str(summ / "20261211" / "a.md")) == "<!--TRANSCRIBE_MODEL:Whisper large-v3-->\n\n"
+    assert yt_summary._transcriber_line(None) == ""
+    assert "transcriber" in yt_core._MD_META_ORDER

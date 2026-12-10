@@ -189,7 +189,7 @@
    *  1) `## 메타정보` + 표  → 칩 헤더(.ys-meta): 업로더·날짜·길이/압축률·YouTube 링크
    *  2) `## 한눈 요약` + ul → 강조 callout 카드(.ys-tldr)
    */
-  function _decorateSummary(html, model, compress) {
+  function _decorateSummary(html, model, compress, transcriber) {
     if (typeof document === 'undefined') return html;
     const tpl = document.createElement('template');
     tpl.innerHTML = html;
@@ -227,6 +227,7 @@
       const urlA = kv['URL'] && kv['URL'].querySelector('a');
       if (urlA) row2.push(`<a class="ys-chip ys-chip-link" href="${attrEscape(_safeHref(urlA.getAttribute('href')))}" target="_blank" rel="noopener noreferrer">${compact ? 'YouTube' : 'YouTube에서 보기 ↗'}</a>`);
       if (model) row2.push(`<span class="ys-chip ys-chip-model" data-model="${escapeHtml(model)}" title="이 요약을 생성한 LLM 모델">${_modelMarkHtml(model)}${escapeHtml(model)}</span>`);
+      if (transcriber) row2.push(`<span class="ys-chip ys-chip-model ys-chip-asr" title="이 영상을 전사한 모델">${compact ? '' : '전사 '}${escapeHtml(transcriber)}</span>`);
       const chips = row1.concat(row2);
       if (chips.length) {
         const bar = document.createElement('div');
@@ -1332,6 +1333,10 @@
     // 압축률 마커 → '원문 대비 N%' 칩
     let compress = '';
     src = src.replace(/<!--\s*SUMMARY_COMPRESS:(\d+)\s*-->\s*/, (_, p) => { compress = p; return ''; });
+    // 전사 모델 마커(2026-12-11) → 요약 모델 칩 옆 칩. 마커가 없는 요약은 전사 슬롯 전(whisper만 있던 때) 것이라
+    // whisper로 표시한다(사용자 지시 '기존 영상은 모두 whisper로'). 표시 이름은 yt_summary.transcriber_label과 같게.
+    let transcriber = 'Whisper large-v3';
+    src = src.replace(/<!--\s*TRANSCRIBE_MODEL:([\s\S]*?)-->\s*/, (_, m) => { transcriber = m.trim() || transcriber; return ''; });
     // LaTeX 수식 stash: marked·강조보정이 \_ \* \\ 등을 훼손하므로 먼저 빼둔다.
     // 디스플레이 \[...\] → \(...\) → $$...$$ 순. 복원은 marked·꾸미기 이후 KaTeX로.
     const math = [];
@@ -1343,7 +1348,7 @@
     let html;
     if (global.marked && typeof global.marked.parse === 'function') {
       html = _normalizeTermNotesHtml(
-        _decorateSummary(_decorateHeadings(_sanitizeHtml(global.marked.parse(src))), model, compress)
+        _decorateSummary(_decorateHeadings(_sanitizeHtml(global.marked.parse(src))), model, compress, transcriber)
       );
     } else {
       html = '<pre>' + escapeHtml(src) + '</pre>';    // marked 미로딩 시 최소 폴백

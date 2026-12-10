@@ -180,6 +180,9 @@ def _finish_transcription(job_id: str, audio_path: str, rc: int, md_path: str,
                 return
         if transcript is not None:
             meta = yt_core.jobs[job_id].get("meta", {})
+            # 전사한 모델(슬롯 값 'gemini/paid/gemini-transcribe-1' 등)을 전사 md에 남긴다 — 요약 화면 칩이 읽는다(2026-12-11)
+            if yt_core.jobs[job_id].get("transcriber"):
+                meta = dict(meta, transcriber=yt_core.jobs[job_id]["transcriber"])
             yt_core._save_md(md_path, meta, transcript)
             yt_core.jobs[job_id].update({"status": "done", "result": transcript, "output_file": md_path})
             # md 저장이 확정된 뒤에만 whisper JSON 삭제(실패 시 재전사 없이 복구 가능).
