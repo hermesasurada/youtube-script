@@ -141,6 +141,30 @@ def set_monitor_summary_slots(value) -> dict:
     return db.get_monitor_summary_slots()
 
 
+def get_transcribe_slots() -> list[str]:
+    """전사 슬롯(우선순위 순서, 값 '제공사/등급/모델'). 비어 있으면 기본(whisper 단독)."""
+    import yt_asr
+    row = db._conn().execute("SELECT transcribe_slots FROM monitor_settings WHERE id = 1").fetchone()
+    return yt_asr.normalize(db._json_list(row["transcribe_slots"]) if row else [])
+
+
+def set_transcribe_slots(value) -> list[str]:
+    import yt_asr
+    slots = yt_asr.normalize(value)
+    with db._lock:
+        conn = db._conn()
+        cur = conn.execute("SELECT id FROM monitor_settings WHERE id = 1").fetchone()
+        if cur:
+            conn.execute("UPDATE monitor_settings SET transcribe_slots = ?, updated_at = ? WHERE id = 1",
+                         (json.dumps(slots), db._now()))
+        else:
+            order = json.dumps(list(llm_gateway.MODEL_KEYS))
+            conn.execute("INSERT INTO monitor_settings (id, summary_models, capture_models, "
+                         "transcribe_slots, updated_at) VALUES (1, ?, ?, ?, ?)",
+                         (order, order, json.dumps(slots), db._now()))
+    return db.get_transcribe_slots()
+
+
 def get_title_model() -> dict:
     """저장된 제목 번역 모델·추론(없으면 빈 문자열 — 호출측이 환경변수 기본값을 쓴다)."""
     try:

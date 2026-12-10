@@ -175,6 +175,13 @@ YouTube 영상을 전사(whisper.cpp)하고 한국어로 요약·캡처해 서�
 
 ## 전사
 
+- **전사 슬롯**(2026-12-11 사용자 지시 "기존 whisper, gemini 무료, gemini 유료를 넣어줘. 그 슬롯은 yt 설정창에 붙여줘. 내가 골라 쓸게. 60분 이상 영상은 자동으로 gemini 무료를 사용하지 않고 다음 슬롯"):
+  - 목록은 공용 카탈로그의 **별도 전사 목록**(`llm_catalog.transcribe_models`, 포탈 모델 관리 '전사 모델' 섹션)이고, 선택·순번은 yt(`monitor_settings.transcribe_slots`, DB v30)에 둔다. 값은 '제공사/등급/모델'(`local/macmini/whisper-large-v3`·`gemini/free/gemini-transcribe-1`·`gemini/paid/gemini-transcribe-1`).
+  - 순번은 **우선순위**다(요약 슬롯처럼 돌려 쓰지 않는다). 1~3칸, 1번이 먼저 하고 실패·건너뜀이면 다음 칸. 빈 설정 = whisper 단독(예전 동작). 설정창 '전사' 블록(`common.js` `mmTranscribeBlock`)에서 바꾸면 바로 저장된다.
+  - **60분 이상 영상은 Gemini 무료 칸을 건너뛴다**(`yt_asr.plan`, `GEMINI_FREE_MAX_SEC` 3600) — 무료 티어는 분당 입력 10만 토큰이라 초당 25토큰 오디오는 66분이 넘으면 한 요청에 못 들어간다. 남는 칸이 없으면 whisper로 돈다.
+  - 실행은 `yt_jobs._transcribe_with_slots` → whisper 칸은 `_whisper_pass`(아래 1차·붕괴·대체 언어 흐름 그대로), Gemini 칸은 `yt_asr.run_gemini`(Interactions API, verbatim + 단어 시각, 14MB 넘는 오디오는 Files API 업로드 후 삭제). Gemini 결과는 **whisper JSON 모양으로 `<오디오>.json`에 써서** 시각 마커·말 없는 영상·붕괴 판정·저장을 그대로 탄다. 단어 주석의 `start_index/end_index`는 **UTF-8 바이트** 위치다(`to_segments`).
+  - 키: 유료 = 기존 연결(`gemini_api.api_key()`, `~/.hermes/gemini.env`), 무료 = `GEMINI_FREE_ENV`(기본 `~/.hermes/gemini-free.env`) — 키가 없으면 그 칸은 실패로 넘어간다. 이력은 llm_log 1행(purpose `transcribe`, meta `tier`·`audio_sec`, 무료는 cost 0). 무료 티어 입력은 구글 학습·사람 검토에 쓰일 수 있다(공개 영상이라 허용).
+  - 비교 실측(2026-12-11, `~/projects/llm-ab-harness` VERDICTS §7): 붕괴 세트 8편 전부 Gemini가 최저 불일치·루프 0, 한국어 해설+영어 인터뷰 영상에서 whisper는 해설을 영어로 번역해 적음. 한국어는 군말 '자,'를 남기고 영문 이름을 음차(SpaceX→스페이스 엑스)하는 버릇이 있다.
 - **whisper 1차 기본값**(`yt_transcribe._run_whisper`): 컨텍스트 `_FIRST_CONTEXT`(64)·`_NO_SPEECH_THOLD`(0.6)·VAD(`whisper.cpp/ggml-silero-v6.2.0.bin`, 파일이 없으면 VAD 없이 돈다).
 - 1차가 붕괴하면 컨텍스트 재전사를 건너뛰고 바로 구간 분할로 간다. **구간 분할은 VAD를 끈다**(`--offset-t`/`--duration`이 VAD로 줄인 타임라인에 적용되기 때문).
 - VAD 결과는 무음만큼 `_coverage_ratio`가 낮지만, 커버리지 판정은 붕괴 재전사 결과(VAD 없음)에만 쓰여 조정이 필요 없다. 알려진 한계: 음악 위로 읽는 크레딧을 VAD가 자를 수 있다.
@@ -192,7 +199,6 @@ YouTube 영상을 전사(whisper.cpp)하고 한국어로 요약·캡처해 서�
   - 조정: `AUDIO_RETENTION_DAYS`(0 = 즉시 삭제)·`AUDIO_ARCHIVE_DIR`·`KEEP_AUDIO=1`(원래 자리에 영구 보존). 보관 전 영상은 `tools/backfill_audio_archive.py --days N`으로 채운다.
   - whisper 설정 A/B는 이 보관본으로 한다.
 - **전사 전문 번역은 없다**(2026-12-09 사용자 지시로 삭제: 번역본을 읽는 곳이 전사 창의 번역 탭뿐이었고 쓰지 않았다. Spark Qwen 출력의 약 30%). launchd `com.yhandhs.youtube-translate`·`transcript_translator`·`translation_guards`·`res/translated/`·`transcript_translation` 테이블(v29에서 DROP)을 모두 지웠고 과거 번역본도 백업 없이 삭제했다. 되살리지 말 것.
-- 전사 번역은 앞 청크의 영문 고유명사 목록(최대 40개)을 다음 청크에 물려 표기를 잇되, 이번 원문에 더 분명한 철자가 있으면 원문을 우선한다.
 
 ## 캡처(키프레임)
 

@@ -2178,7 +2178,9 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
      요약: 슬롯 1~5개(슬롯마다 구체 모델+추론 수준, 같은 계열 여러 번 가능), 라운드로빈.
      캡처는 따로 고르지 않는다 — 그 영상을 요약한 모델이 맡는다(서버 app._capture_order).
      제목 번역: 모델+추론 한 칸(2026-09-29 사용자 지시). 실패한 묶음은 요약 슬롯 순번으로 넘어간다.
-     인명 확인: 판별·검색(웹) 두 칸(2026-10-08 사용자 지시). Claude·GPT만, 빈 값 = 모듈 기본값. */
+     인명 확인: 판별·검색(웹) 두 칸(2026-10-08 사용자 지시). Claude·GPT만, 빈 값 = 모듈 기본값.
+     전사: 우선순위 슬롯 1~3칸(2026-12-11 사용자 지시) — whisper·Gemini 무료·유료. 1번이 먼저, 실패하면 다음 칸.
+     60분 이상 영상은 Gemini 무료 칸을 건너뛴다(서버 yt_asr.plan). */
   const _mm = {
     slots: [], nextIndex: 0, limits: { min: 1, max: 5 },
     options: [], notes: [], status: '',
@@ -2187,6 +2189,7 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
     // 인명 확인 — 빈 문자열 = 기본값(name_resolver.default_choice, 예: Haiku 5.5)
     name: { detect: { model: '', effort: '' }, lookup: { model: '', effort: '' } },
     nameOptions: [], nameDefault: { model: '', effort: 'default', label: 'Haiku 5.5' },
+    tr: { slots: [], options: [], limits: { min: 1, max: 3 }, freeMaxMin: 60 },
     root: null, onSaved: null,
   };
 
@@ -2202,6 +2205,10 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
     if (d.title_effort) _mm.titleEffort = d.title_effort;
     if (Array.isArray(d.name_model_options)) _mm.nameOptions = d.name_model_options;
     if (d.name_model_default) _mm.nameDefault = d.name_model_default;
+    if (Array.isArray(d.transcribe_slots)) _mm.tr.slots = d.transcribe_slots.slice();
+    if (Array.isArray(d.transcribe_options)) _mm.tr.options = d.transcribe_options;
+    if (d.transcribe_limits) _mm.tr.limits = d.transcribe_limits;
+    if (d.transcribe_free_max_min) _mm.tr.freeMaxMin = d.transcribe_free_max_min;
     ['detect', 'lookup'].forEach(k => {   // 빈 값도 의미가 있다(기본값) — undefined만 건너뛴다
       if (d['name_' + k + '_model'] !== undefined) _mm.name[k].model = d['name_' + k + '_model'] || '';
       if (d['name_' + k + '_effort'] !== undefined) _mm.name[k].effort = d['name_' + k + '_effort'] || '';
@@ -2213,7 +2220,8 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
     ['summary_slots', 'summary_next_index', 'slot_limits',
      'model_options', 'reasoning_options', 'model_notes', 'title_model', 'title_effort',
      'name_model_options', 'name_model_default', 'name_detect_model', 'name_detect_effort',
-     'name_lookup_model', 'name_lookup_effort']
+     'name_lookup_model', 'name_lookup_effort',
+     'transcribe_slots', 'transcribe_options', 'transcribe_limits', 'transcribe_free_max_min']
       .forEach(k => { if (d && d[k] !== undefined) out[k] = d[k]; });
     return out;
   }
@@ -2273,6 +2281,31 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
       + `</section>`;
   }
 
+  /** 전사 블록 — 우선순위 슬롯(모델만, 추론 없음). 공통 디자인(.msel-block/.msel-row)으로 그리는 yt 고유 블록. */
+  function mmTranscribeBlock() {
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const t = _mm.tr, MS = global.ModelSelector;
+    const rows = t.slots.map((value, i) => {
+      let models = MS.modelOptions(t.options, value, { disabled: o => o.enabled === false || (o.value !== value && t.slots.includes(o.value)) });
+      if (!t.options.some(o => o.value === value)) models = `<option value="${esc(value)}" selected disabled>${esc(value)} (기존 설정·선택 불가)</option>` + models;
+      return `<div class="msel-row has-remove${i === 0 ? ' is-next' : ''}" style="grid-template-columns:20px minmax(0,1fr) 22px">`
+        + `<span class="msel-step">${i + 1}</span>`
+        + `<select data-mmtr="model" data-index="${i}" aria-label="전사 ${i + 1}번 슬롯 모델">${models}</select>`
+        + `<button type="button" class="msel-remove" data-mmtr="remove" data-index="${i}"${t.slots.length > t.limits.min ? '' : ' disabled'}`
+        + ` aria-label="전사 ${i + 1}번 슬롯 빼기" title="슬롯 빼기">×</button></div>`;
+    }).join('');
+    const free = t.options.some(o => o.target === 'free');
+    const add = t.slots.length < t.limits.max && t.options.some(o => o.enabled !== false && !t.slots.includes(o.value))
+      ? `<button type="button" class="msel-add" data-mmtr="add">+ 슬롯 추가 <span>${t.slots.length}/${t.limits.max}</span></button>` : '';
+    return `<section class="msel-block">`
+      + `<div class="msel-head"><strong>전사</strong><span class="msel-tag">우선순위</span></div>`
+      + rows + add
+      + `<p class="msel-hint">1번 슬롯이 먼저 전사하고, 실패하면 다음 슬롯이 받는다.`
+      + (free ? ` ${t.freeMaxMin}분 이상 영상은 Gemini 무료를 건너뛰고 다음 슬롯으로 넘어간다.` : '') + `</p>`
+      + `</section>`;
+  }
+
   function mmRender() {
     const MS = global.ModelSelector;
     if (!_mm.root || !MS) return;
@@ -2280,7 +2313,7 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
       slots: _mm.slots, nextIndex: _mm.nextIndex, limits: _mm.limits,
       versions: _mm.options, efforts: _mm.efforts,
       hint: '영상마다 시작 슬롯을 한 칸씩 넘기고, 실패하면 다음 슬롯이 받는다. 같은 모델을 여러 슬롯에 두면 그만큼 자주 먼저 쓰인다(실패 폴백에서는 같은 모델을 다시 부르지 않는다).',
-      status: _mm.status, notes: _mm.notes, extra: mmNameBlock(),   // 제목 번역 행은 2026-11-07 제거(LLM 제목 번역 중단)
+      status: _mm.status, notes: _mm.notes, extra: mmTranscribeBlock() + mmNameBlock(),   // 제목 번역 행은 2026-11-07 제거(LLM 제목 번역 중단)
     }, {
       onSlotModel(i, value) {
         mmSave(() => { const option = _mm.options.find(o => o.value === value);
@@ -2318,6 +2351,21 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
         if (!choice || choice.enabled === false) o.disabled = true;
       });
     });
+    _mm.root.querySelectorAll('select[data-mmtr="model"]').forEach(select => {
+      select.onchange = () => mmSave(() => { _mm.tr.slots[Number(select.dataset.index)] = select.value; });
+    });
+    _mm.root.querySelectorAll('button[data-mmtr]').forEach(btn => {
+      btn.onclick = () => {
+        if (btn.disabled) return;
+        if (btn.dataset.mmtr === 'remove') {
+          if (_mm.tr.slots.length <= _mm.tr.limits.min) return;
+          mmSave(() => { _mm.tr.slots.splice(Number(btn.dataset.index), 1); });
+        } else {
+          const fresh = _mm.tr.options.find(o => o.enabled !== false && !_mm.tr.slots.includes(o.value));
+          if (fresh) mmSave(() => { _mm.tr.slots.push(fresh.value); });
+        }
+      };
+    });
     const tModel = _mm.root.querySelector('#mmTitleModel');
     const tEffort = _mm.root.querySelector('#mmTitleEffort');
     if (tModel) tModel.onchange = () => mmSave(() => {
@@ -2349,14 +2397,15 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
 
   /** 변경을 적용하고 바로 저장한다. 실패하면 적용 전 상태로 되돌린다. */
   async function mmSave(mutate) {
-    const snapshot = JSON.stringify([_mm.slots, _mm.titleModel, _mm.titleEffort, _mm.name]);
+    const snapshot = JSON.stringify([_mm.slots, _mm.titleModel, _mm.titleEffort, _mm.name, _mm.tr.slots]);
     _mm.status = '';
     mutate();
     const adjustment = _mm.status;
     _mm.status = '저장 중…';
     mmRender();
     _mm.root.querySelectorAll('select, button').forEach(el => { el.disabled = true; });
-    const body = { summary_slots: _mm.slots, title_model: _mm.titleModel, title_effort: _mm.titleEffort };
+    const body = { summary_slots: _mm.slots, title_model: _mm.titleModel, title_effort: _mm.titleEffort,
+                   transcribe_slots: _mm.tr.slots };
     ['detect', 'lookup'].forEach(k => {
       body['name_' + k + '_model'] = _mm.name[k].model;
       body['name_' + k + '_effort'] = _mm.name[k].effort;
@@ -2371,7 +2420,7 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
       _mm.status = adjustment || '저장됨';
       if (_mm.onSaved) _mm.onSaved(d);
     } catch (e) {
-      [_mm.slots, _mm.titleModel, _mm.titleEffort, _mm.name] = JSON.parse(snapshot);
+      [_mm.slots, _mm.titleModel, _mm.titleEffort, _mm.name, _mm.tr.slots] = JSON.parse(snapshot);
       _mm.status = '저장 실패';
       alert('모델 설정 저장 실패: ' + e.message);
     } finally {

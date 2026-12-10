@@ -13,6 +13,8 @@ import yt_download
 import yt_listing
 import yt_core
 import yt_transcribe
+import yt_asr
+import db
 import logging
 
 log = logging.getLogger("yt-script")
@@ -204,11 +206,12 @@ def _finish_transcription(job_id: str, audio_path: str, rc: int, md_path: str,
             q.put({"type": "progress", "pct": 100})
             q.put(None)
             return
+    who = yt_asr.label_of(yt_core.jobs[job_id].get("transcriber") or yt_asr.WHISPER_VALUE)
     if rc == 0:
-        detail = "Whisper 결과 파일을 읽을 수 없습니다."
+        detail = f"{who} 결과 파일을 읽을 수 없습니다."
     else:
         tail = yt_core.jobs[job_id].get("last_log") or "상세 로그 없음"
-        detail = f"Whisper 전사 실패 (종료 코드 {rc}): {tail}"
+        detail = f"{who} 전사 실패 (종료 코드 {rc}): {tail}"
     _set_job_error(job_id, "transcribe", detail)
     log.warning("transcription failed (rc=%s): %s", rc, os.path.basename(md_path))
     _cleanup_failed_artifacts(audio_path, json_path, delete_audio)
@@ -239,6 +242,70 @@ def _transcribe_and_finish(job_id: str, audio_path: str, lang: str,
             q.put(None)
             return
     yt_core._stage(q, "transcribe")
+    rc = _transcribe_with_slots(job_id, audio_path, lang, thr, total)
+    if stop.is_set():
+        yt_core.jobs[job_id]["status"] = "cancelled"
+        q.put("중지됨.")
+        q.put(None)
+        return
+    _finish_transcription(job_id, audio_path, rc, md_path, delete_audio=delete_audio)
+
+
+def _transcribe_with_slots(job_id: str, audio_path: str, lang: str, thr: str, total: float) -> int:
+    """설정창 전사 슬롯 순서대로 전사한다(2026-12-11 사용자 지시). 성공한 칸에서 멈추고 rc를 돌려준다.
+
+    순번은 우선순위 — 1번이 먼저, 실패하면 다음 칸. 60분 이상 영상은 Gemini 무료 칸을 건너뛴다(yt_asr.plan).
+    Gemini 결과는 whisper JSON 모양으로 같은 자리(<오디오>.json)에 쓰여 뒤 단계가 그대로 탄다."""
+    q = yt_core.jobs[job_id]["queue"]
+    stop = yt_core.jobs[job_id]["stop_event"]
+    try:
+        slots = db.get_transcribe_slots()
+    except Exception as e:  # noqa: BLE001 — 설정을 못 읽어도 전사는 whisper로 계속한다
+        log.warning("transcribe slots unreadable: %s", e)
+        slots = list(yt_asr.DEFAULT_SLOTS)
+    duration = yt_core.get_file_duration(audio_path) or total
+    order, skipped = yt_asr.plan(slots, duration)
+    for note in skipped:
+        q.put(f"전사 슬롯 건너뜀 — {note}")
+    rc, reason = 1, ""
+    json_path = audio_path + ".json"
+    for i, value in enumerate(order):
+        if stop.is_set():
+            break
+        nxt = order[i + 1] if i + 1 < len(order) else None
+        yt_core.jobs[job_id]["transcriber"] = value
+        if yt_asr.kind_of(value) == "whisper":
+            rc = _whisper_pass(job_id, audio_path, lang, thr, total)
+            reason = "" if rc == 0 else (yt_core.jobs[job_id].get("last_log") or f"종료 코드 {rc}")
+        else:
+            title = (yt_core.jobs[job_id].get("meta") or {}).get("title")
+            rc, reason = yt_asr.run_gemini(job_id, audio_path, value, title=title)
+            if rc == 0:
+                collapsed, detail = yt_transcribe._looks_collapsed(json_path)
+                if collapsed:
+                    rc, reason = 1, f"반복 붕괴({detail})"
+                elif nxt and yt_transcribe._transcript_sparse(
+                        job_id, yt_transcribe._parse_transcript(json_path, yt_core.jobs[job_id].get("start_offset") or 0)):
+                    rc, reason = 1, "본문이 거의 비어 있음"   # 마지막 칸이면 finish가 '음성 없는 영상' 판정을 맡는다
+        if rc == 0 or stop.is_set():
+            break
+        log.warning("transcribe slot failed: %s %s — %s", value, os.path.basename(audio_path), reason)
+        yt_core.jobs[job_id]["last_log"] = reason
+        if nxt:
+            q.put(f"{yt_asr.label_of(value)} 실패: {reason[:200]} — 다음 슬롯 {yt_asr.label_of(nxt)}")
+            try:
+                os.remove(json_path)
+            except OSError:
+                pass
+    if rc == 0:
+        log.info("transcribed by %s: %s", yt_core.jobs[job_id].get("transcriber"), os.path.basename(audio_path))
+    return rc
+
+
+def _whisper_pass(job_id: str, audio_path: str, lang: str, thr: str, total: float) -> int:
+    """whisper.cpp 전사 한 칸 — 1차 → 붕괴면 구간 분할 재전사 → 백지면 대체 언어 재전사(기존 동작 그대로)."""
+    q = yt_core.jobs[job_id]["queue"]
+    stop = yt_core.jobs[job_id]["stop_event"]
     q.put("Whisper 전사 시작...")
     rc = yt_transcribe._run_whisper(job_id, audio_path, lang, thr, total)
     # 반복 붕괴는 컨텍스트 누적이 원인이라 같은 조건으로 다시 돌려도 똑같이 무너진다.
@@ -294,12 +361,7 @@ def _transcribe_and_finish(job_id: str, audio_path: str, lang: str,
                         job_id, yt_transcribe._parse_transcript(audio_path + ".json",
                                                   yt_core.jobs[job_id].get("start_offset") or 0)):
                     yt_core.jobs[job_id]["no_speech"] = f"{used}·{alt}"
-    if stop.is_set():
-        yt_core.jobs[job_id]["status"] = "cancelled"
-        q.put("중지됨.")
-        q.put(None)
-        return
-    _finish_transcription(job_id, audio_path, rc, md_path, delete_audio=delete_audio)
+    return rc
 
 
 # ── Job runners ───────────────────────────────────────────────────────

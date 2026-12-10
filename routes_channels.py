@@ -17,6 +17,7 @@ from yt_web import app
 import yt_core
 import yt_models
 import yt_titles
+import yt_asr
 import logging
 
 log = logging.getLogger("yt-script")
@@ -160,14 +161,18 @@ def channel_model_orders():
     if not isinstance(data, dict):
         return yt_core._json({"error": "설정 형식이 잘못됐습니다."}, 400)
     slots = data.get("summary_slots")
+    tr_slots = data.get("transcribe_slots")
     has_title = "title_model" in data or "title_effort" in data
     name_updates = {}
     for kind in db.NAME_MODEL_KINDS:
         mk, ek = f"name_{kind}_model", f"name_{kind}_effort"
         if mk in data or ek in data:
             name_updates[kind] = (mk, ek)
-    if slots is None and not has_title and not name_updates:
+    if slots is None and tr_slots is None and not has_title and not name_updates:
         return yt_core._json({"error": "변경할 요약 슬롯이 없습니다."}, 400)
+    if tr_slots is not None and not yt_asr.is_valid(tr_slots, db.get_transcribe_slots()):
+        return yt_core._json({"error": f"전사 슬롯은 {yt_asr.MIN_SLOTS}~{yt_asr.MAX_SLOTS}개, "
+                               "목록에 있는 전사 모델이어야 합니다(중복 불가)."}, 400)
     if slots is not None and not llm_gateway.is_valid_summary_slots(slots, db.get_monitor_summary_slots()["slots"]):
         return yt_core._json({"error": f"요약 슬롯은 {llm_gateway.MIN_SUMMARY_SLOTS}~"
                                f"{llm_gateway.MAX_SUMMARY_SLOTS}개, 목록에 있는 모델이어야 합니다."}, 400)
@@ -205,6 +210,8 @@ def channel_model_orders():
             db.set_title_model(t_model, t_effort)
         if slots is not None:
             db.set_monitor_summary_slots(slots)
+        if tr_slots is not None:
+            db.set_transcribe_slots(tr_slots)
         return yt_core._json({"ok": True, **yt_models._monitor_model_payload()})
     except Exception as e:
         return yt_core._json({"error": str(e)}, 500)

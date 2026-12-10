@@ -84,6 +84,32 @@ def reasoning_options(values=None):
     return [dict(value=v, label=LEVEL_LABELS.get(v, v)) for v in (values or list(LEVEL_LABELS))]
 
 
+TRANSCRIBE_TIERS = {'free': '무료', 'paid': '유료', 'macmini': '맥미니'}
+
+
+def transcribe_value(item):
+    return '{}/{}/{}'.format(item.get('provider') or '', item.get('target') or '', item.get('key') or '')
+
+
+def transcribe_label(item):
+    return str(item.get('label') or item.get('key') or '')
+
+
+def transcribe_models(include_disabled=False):
+    return []
+
+
+def transcribe_options(selected=()):
+    """전사 모델 — 저장값만 보여 준다(새로 고를 수는 없다). 실행은 서비스가 값으로 실행기를 고른다."""
+    out, seen = [], set()
+    for value in selected or ():
+        if value and value not in seen:
+            seen.add(value)
+            out.append(dict(value=value, label=f'{value} (카탈로그 없음·기존 선택)', provider='',
+                            provider_label='', target='', note='', enabled=True))
+    return out
+
+
 def describe_request(model, provider=None, reasoning=None, host=None):
     return dict(catalog_revision=0, requested_model=model, catalog_key=None,
                 requested_reasoning=reasoning)

@@ -350,6 +350,15 @@ def _v29(c) -> None:
     c.execute("PRAGMA user_version = 29")
 
 
+def _v30(c) -> None:
+    # v30: 전사 슬롯(2026-12-11 사용자 지시 — 설정창에서 whisper·Gemini 무료·유료를 골라 순번으로 쓴다).
+    # 빈 값 = 기본(whisper 단독) — 동작을 바꾸지 않는다.
+    mcols = {r[1] for r in c.execute("PRAGMA table_info(monitor_settings)").fetchall()}
+    if "transcribe_slots" not in mcols:
+        c.execute("ALTER TABLE monitor_settings ADD COLUMN transcribe_slots TEXT NOT NULL DEFAULT '[]'")
+    c.execute("PRAGMA user_version = 30")
+
+
 MIGRATIONS = [
     (1, _v1),
     (2, _v2),
@@ -379,4 +388,5 @@ MIGRATIONS = [
     (27, _v27),
     (28, _v28),
     (29, _v29),
+    (30, _v30),
 ]

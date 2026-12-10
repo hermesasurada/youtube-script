@@ -1,0 +1,147 @@
+"""전사 슬롯 — 2026-12-11 사용자 지시.
+
+설정창에서 whisper·Gemini 무료·유료를 우선순위로 고르고(1~3칸), 60분 이상 영상은 Gemini 무료를 건너뛴다.
+Gemini 결과는 whisper JSON 모양으로 써서 뒤 단계(시각 마커·말 없는 영상·붕괴 판정)가 그대로 탄다.
+"""
+import json
+import queue
+import sqlite3
+import threading
+
+import app
+import db
+import yt_asr
+import yt_core
+import yt_jobs
+import yt_transcribe
+
+FREE = "gemini/free/gemini-transcribe-1"
+PAID = "gemini/paid/gemini-transcribe-1"
+WHISPER = yt_asr.WHISPER_VALUE
+
+
+def test_plan_skips_free_from_60_minutes():
+    use, skipped = yt_asr.plan([FREE, WHISPER], 59 * 60 + 59)
+    assert use == [FREE, WHISPER] and skipped == []
+    use, skipped = yt_asr.plan([FREE, PAID, WHISPER], 3600)
+    assert use == [PAID, WHISPER] and len(skipped) == 1 and "60분" in skipped[0]
+    # 무료만 골랐는데 긴 영상이면 whisper로 돈다(전사가 멈추면 안 된다)
+    assert yt_asr.plan([FREE], 7200)[0] == [WHISPER]
+    # 실행기가 없는 값은 빼고 넘어간다
+    use, skipped = yt_asr.plan(["openai/paid/whisper-1", PAID], 60)
+    assert use == [PAID] and "실행기 없음" in skipped[0]
+
+
+def test_normalize_and_validate():
+    assert yt_asr.normalize([]) == [WHISPER]
+    assert yt_asr.normalize([FREE, FREE, PAID, WHISPER, "x"]) == [FREE, PAID, WHISPER]
+    assert yt_asr.is_valid([FREE, WHISPER])
+    assert not yt_asr.is_valid([])                       # 최소 1칸
+    assert not yt_asr.is_valid([FREE, PAID, WHISPER, FREE])   # 최대 3칸
+    assert not yt_asr.is_valid([FREE, FREE])             # 중복
+    assert not yt_asr.is_valid(["local/macmini/qwen3.8-27b"])   # 전사 실행기 없음
+    # 목록에서 빠진 값도 이미 저장돼 있던 것이면 받는다
+    assert yt_asr.is_valid(["gemini/free/gemini-transcribe-0"], existing=["gemini/free/gemini-transcribe-0"])
+
+
+def test_segments_cut_on_utf8_byte_offsets_and_sentence_ends():
+    text = "솔리다임은 중단합니다. Next sentence here"
+    raw = text.encode("utf-8")
+    words, pos = [], 0
+    for i, w in enumerate(["솔리다임은", "중단합니다.", "Next", "sentence", "here"]):
+        b0 = raw.index(w.encode("utf-8"), pos)
+        b1 = b0 + len(w.encode("utf-8"))
+        pos = b1
+        words.append({"type": "word_info", "text": w, "start_index": b0, "end_index": b1,
+                      "start_offset": f"{i * 0.5:.3f}s", "end_offset": f"{i * 0.5 + 0.4:.3f}s"})
+    words[3]["start_offset"], words[3]["end_offset"] = "5.0s", "5.4s"     # 1.5초 넘는 쉼 → 새 세그먼트
+    words[4]["start_offset"], words[4]["end_offset"] = "5.5s", "5.9s"
+    segs = yt_asr.to_segments(text, words)
+    assert [s["text"].strip() for s in segs] == ["솔리다임은 중단합니다.", "Next", "sentence here"]
+    assert segs[0]["offsets"] == {"from": 0, "to": 900}
+    assert segs[2]["offsets"]["from"] == 5000
+
+
+def test_segments_without_word_times_fall_back_to_whole_text():
+    assert yt_asr.to_segments("  본문만 있음  ", []) == [{"text": " 본문만 있음", "offsets": {"from": 0, "to": 0}}]
+
+
+def test_gemini_json_feeds_existing_parser(tmp_path):
+    segs = [{"text": " 첫 문장.", "offsets": {"from": 0, "to": 2000}},
+            {"text": " 둘째 문장.", "offsets": {"from": 20000, "to": 22000}}]
+    j = tmp_path / "a.mp3.json"
+    j.write_text(json.dumps({"transcription": segs, "transcriber": FREE}, ensure_ascii=False))
+    assert yt_transcribe._parse_transcript(str(j)) == "[00:00] 첫 문장.\n[00:20] 둘째 문장."
+    assert yt_transcribe._looks_collapsed(str(j)) == (False, "")
+
+
+def test_migration_v30_and_storage(tmp_path, monkeypatch):
+    path = str(tmp_path / "t.db")
+    monkeypatch.setattr(db, "DB_PATH", path)
+    db._local.c = None
+    try:
+        db.init()
+        assert db.get_transcribe_slots() == [WHISPER]             # 기본 = 지금까지와 같은 whisper 단독
+        assert db.set_transcribe_slots([FREE, WHISPER]) == [FREE, WHISPER]
+        conn = sqlite3.connect(path)
+        assert conn.execute("PRAGMA user_version").fetchone()[0] >= 30
+        conn.close()
+    finally:
+        db._local.c = None
+
+
+def _job(tmp_path, total=600.0):
+    jid = "tr-test"
+    yt_core.jobs[jid] = {"queue": queue.Queue(), "stop_event": threading.Event(), "meta": {"title": "t"}}
+    audio = tmp_path / "a.mp3"
+    audio.write_bytes(b"x")
+    return jid, str(audio)
+
+
+def test_slot_loop_falls_through_to_next(tmp_path, monkeypatch):
+    jid, audio = _job(tmp_path)
+    monkeypatch.setattr(db, "get_transcribe_slots", lambda: [PAID, WHISPER])
+    monkeypatch.setattr(yt_core, "get_file_duration", lambda p: 600.0)
+    calls = []
+    monkeypatch.setattr(yt_asr, "run_gemini", lambda j, a, v, title=None: calls.append(v) or (1, "HTTP 429 (한도 초과)"))
+    monkeypatch.setattr(yt_jobs, "_whisper_pass", lambda *a: calls.append("whisper") or 0)
+    rc = yt_jobs._transcribe_with_slots(jid, audio, "auto", "4", 600.0)
+    assert rc == 0 and calls == [PAID, "whisper"]
+    assert yt_core.jobs[jid]["transcriber"] == WHISPER
+    msgs = []
+    while not yt_core.jobs[jid]["queue"].empty():
+        msgs.append(yt_core.jobs[jid]["queue"].get())
+    assert any("다음 슬롯" in str(m) for m in msgs)
+
+
+def test_slot_loop_long_video_skips_free(tmp_path, monkeypatch):
+    jid, audio = _job(tmp_path)
+    monkeypatch.setattr(db, "get_transcribe_slots", lambda: [FREE, PAID])
+    monkeypatch.setattr(yt_core, "get_file_duration", lambda p: 2 * 3600.0)
+    used = []
+
+    def fake(j, a, v, title=None):
+        used.append(v)
+        with open(a + ".json", "w") as fh:
+            json.dump({"transcription": [{"text": " 내용 " * 400, "offsets": {"from": 0, "to": 1000}}]}, fh)
+        return 0, ""
+    monkeypatch.setattr(yt_asr, "run_gemini", fake)
+    assert yt_jobs._transcribe_with_slots(jid, audio, "auto", "4", 7200.0) == 0
+    assert used == [PAID]
+
+
+def test_settings_api_roundtrip():
+    client = app.app.test_client()
+    before = db.get_transcribe_slots()
+    try:
+        d = client.get("/channels").get_json()
+        assert d["transcribe_slots"] == before
+        assert {o["value"] for o in d["transcribe_options"]} >= {WHISPER, FREE, PAID}
+        assert d["transcribe_free_max_min"] == 60
+        r = client.patch("/channels/model-orders", json={"transcribe_slots": [FREE, WHISPER]})
+        assert r.status_code == 200 and r.get_json()["transcribe_slots"] == [FREE, WHISPER]
+        for bad in ([], [FREE, FREE], ["local/macmini/qwen3.8-27b"], [FREE, PAID, WHISPER, "x/y/z"]):
+            assert client.patch("/channels/model-orders", json={"transcribe_slots": bad}).status_code == 400, bad
+        assert db.get_transcribe_slots() == [FREE, WHISPER]
+    finally:
+        db.set_transcribe_slots(before)

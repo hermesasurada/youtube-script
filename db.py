@@ -257,6 +257,8 @@ from db_channels import (  # noqa: E402,F401
     _slots_from_legacy,
     get_monitor_summary_slots,
     set_monitor_summary_slots,
+    get_transcribe_slots,
+    set_transcribe_slots,
     get_title_model,
     set_title_model,
     get_name_models,

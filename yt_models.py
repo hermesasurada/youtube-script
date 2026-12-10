@@ -171,10 +171,24 @@ def _monitor_model_payload() -> dict:
         "reasoning_options": _monitor_reasoning_options(),
         "slot_limits": {"min": llm_gateway.MIN_SUMMARY_SLOTS, "max": llm_gateway.MAX_SUMMARY_SLOTS},
         "model_notes": _monitor_model_notes(),
+        **_transcribe_payload(),
         "title_model": yt_titles._title_tr_setting()[0],
         "title_effort": yt_titles._title_tr_setting()[1],
         **_name_model_payload(),
     }
+
+
+def _transcribe_payload() -> dict:
+    """전사 슬롯(2026-12-11) — 저장값 + 카탈로그 전사 목록(제공사 묶음 순서) + 무료 길이 상한."""
+    import yt_asr
+    slots = db.get_transcribe_slots()
+    try:
+        options = llm_gateway.llm_catalog.transcribe_options(slots)
+    except Exception:  # noqa: BLE001 — 표시용, 설정 창은 계속 열려야 한다
+        options = [dict(value=v, label=v, provider="", provider_label="", target="", note="", enabled=True) for v in slots]
+    return {"transcribe_slots": slots, "transcribe_options": options,
+            "transcribe_limits": {"min": yt_asr.MIN_SLOTS, "max": yt_asr.MAX_SLOTS},
+            "transcribe_free_max_min": yt_asr.FREE_MAX_SEC // 60}
 
 
 # 인명 확인(name_fix → name_resolver) 판별·웹 검색 모델 — 설정 팝업 '인명 확인' 블록
