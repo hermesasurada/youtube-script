@@ -51,8 +51,9 @@ def summarize():
             os.path.basename(abs_path), kf_base._hms(opening_cutoff),
         )
 
-    template = yt_summary._inject_term_exclusions(data.get("prompt") or yt_core.DEFAULT_PROMPT,
-                                       yt_summary._term_exclusions_for_prompt())
+    # 사용자 각주 제외 목록은 프롬프트에 싣지 않는다(2026-12-10 사용자 지시 — 205개·9,116자가 지시문 본문보다 길었다).
+    # 제외는 화면 렌더·블로그 발행 HTML과 뜻 판정(term_senses)이 맡는다.
+    template = data.get("prompt") or yt_core.DEFAULT_PROMPT
     prompt = template.replace("{transcript}", transcript_blob)
     save_path = yt_summary._summary_path_for_md(abs_path)
     skip_claude = bool(

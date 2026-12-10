@@ -540,8 +540,6 @@ def test_shared_term_exclusions_join_prompt_and_screen(tmp_path, monkeypatch):
         "sox": {"term": "SOX", "senses": []}})
     eff = db.effective_term_exclusions()
     assert set(eff) == {"hyperscaler", "하이퍼스케일러", "sox"}
-    prompt = yt_summary._inject_term_exclusions("규칙\n{transcript}", yt_summary._term_exclusions_for_prompt())
-    assert "SOX" in prompt and "하이퍼스케일러(초대형 클라우드 사업자)" in prompt
     state = yt_summary._term_exclusion_state()
     assert state["terms"] == ["hyperscaler"] and state["shared"] == ["하이퍼스케일러", "SOX"]
     note = '<p class="term-note">* <strong>하이퍼스케일러</strong> — 대규모 데이터센터 운영사</p>'
@@ -552,8 +550,8 @@ def test_shared_term_exclusions_join_prompt_and_screen(tmp_path, monkeypatch):
     assert "((d && d.shared) || []).forEach" in common_js
 
 
-def test_term_exclusions_route_and_prompt_injection(monkeypatch):
-    """/terms/excluded GET·POST·DELETE, 그리고 요약 프롬프트에 제외 목록이 심긴다."""
+def test_term_exclusions_route(monkeypatch):
+    """/terms/excluded GET·POST·DELETE."""
     store = []
     monkeypatch.setattr(db, "list_term_exclusions", lambda: list(store))
     monkeypatch.setattr(db, "term_exclusion_senses",
@@ -569,13 +567,6 @@ def test_term_exclusions_route_and_prompt_injection(monkeypatch):
     c.post("/terms/excluded", json={"term": "색인"})
     r = c.delete("/terms/excluded", json={"term": "크롤링"}).get_json()
     assert r["removed"] is True and r["terms"] == ["색인"]
-
-    tpl = "# 규칙\n- 별표 규칙\n\n전사:\n{transcript}\n"
-    out = yt_summary._inject_term_exclusions(tpl, ["크롤링", "색인"])
-    assert "크롤링·색인" in out
-    assert out.index("크롤링·색인") < out.index("{transcript}")      # 전사 앞에 들어간다
-    assert yt_summary._inject_term_exclusions(tpl, []) == tpl
-    assert "크롤링" in yt_summary._inject_term_exclusions("규칙만 있음", ["크롤링"])
 
 
 def test_term_exclusion_senses_db(tmp_path, monkeypatch):
@@ -618,12 +609,12 @@ def test_term_senses_parse_and_judge(monkeypatch):
     assert term_senses.judge("하네스", "AI 실행  환경", ["AI 실행 환경"]) is True   # 같은 설명은 묻지 않는다
 
 
-def test_scoped_term_exclusions_in_prompt():
-    tpl = "규칙\n{transcript}\n"
-    out = yt_summary._inject_term_exclusions(tpl, ["크롤링", ("하네스", ["AI 모델의 실행 환경"])])
-    assert "붙이지 않는다: 크롤링\n" in out
-    assert "하네스(AI 모델의 실행 환경)" in out and "다른 뜻으로 쓰이면 평소 기준대로" in out
-    assert out.index("하네스(") < out.index("{transcript}")
+def test_summary_prompt_carries_no_user_exclusion_list():
+    """2026-12-10 사용자 지시: 사용자 각주 제외 목록은 요약 프롬프트에 싣지 않는다(화면·블로그·뜻 판정이 맡는다)."""
+    assert not hasattr(yt_summary, "_inject_term_exclusions")
+    src = open(os.path.join(os.path.dirname(app.__file__), "routes_summary.py"), encoding="utf-8").read()
+    assert "effective_term_exclusions" not in src and "term_exclusions_for_prompt" not in src
+    assert "제외 목록이 이 모든 규칙보다 우선" not in yt_core.DEFAULT_PROMPT
 
 
 def test_excluded_mark_regex_respects_word_boundary():

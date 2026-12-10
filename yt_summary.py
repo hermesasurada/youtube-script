@@ -630,54 +630,6 @@ def _summarize_with_claude(prompt: str, save_path: str | None, *, skip_claude: b
     yield "event: done\ndata: \n\n"
 
 
-_SENSE_PROMPT_CHARS = 40     # 프롬프트에 싣는 뜻 길이 상한 — 뜻을 가르는 데는 첫머리면 충분하다
-
-
-def _term_exclusions_for_prompt() -> list:
-    """프롬프트용 제외 목록: 뜻이 기록된 용어는 (용어, [뜻…]), 아니면 용어 문자열."""
-    out = []
-    for info in db.effective_term_exclusions().values():     # yt 목록 + 다른 서비스에서 뺀 용어·다른 표기(2026-12-02)
-        out.append((info["term"], info["senses"]) if info["senses"] else info["term"])
-    return out
-
-
-def _inject_term_exclusions(prompt: str, terms: list) -> str:
-    """사용자 지정 각주 제외 용어를 요약 프롬프트에 심는다.
-
-    프롬프트 본문의 고정 제외 목록과 같은 층위로 읽히도록 전사 자리표시자가 있는
-    줄 바로 앞에 넣는다(자리표시자가 없으면 끝에 붙인다). 항목은 용어 문자열(모든 뜻을
-    뺀다) 또는 (용어, [뜻…]) — 뜻이 있으면 그 뜻으로 쓰일 때만 빼고, 같은 표기의 다른 뜻은
-    평소 기준대로 각주를 단다(2026-10-30 사용자 지시: 하네스 AI 실행 환경 ↔ 차량 배선).
-    """
-    plain, scoped = [], []
-    for t in terms or []:
-        if isinstance(t, (tuple, list)):
-            term = str(t[0]).strip()
-            senses = [re.sub(r"\s+", " ", str(x)).strip() for x in (t[1] if len(t) > 1 else []) if str(x).strip()]
-            if term and senses:
-                scoped.append(term + "(" + " / ".join(x[:_SENSE_PROMPT_CHARS] for x in senses) + ")")
-            elif term:
-                plain.append(term)
-        elif str(t).strip():
-            plain.append(str(t).strip())
-    if not plain and not scoped:
-        return prompt
-    line = ""
-    if plain:
-        line += ("- 사용자가 지정한 다음 용어도 설명 없이 이해되는 말로 보고 별표와 해설을 붙이지 않는다: "
-                 + "·".join(plain) + "\n")
-    if scoped:
-        line += ("- 사용자가 지정한 다음 용어는 괄호 속 뜻으로 쓰일 때 설명 없이 이해되는 말로 보고 별표와 "
-                 "해설을 붙이지 않는다. 같은 표기라도 다른 뜻으로 쓰이면 평소 기준대로 판단한다: "
-                 + "; ".join(scoped) + "\n")
-    line += "\n"
-    idx = prompt.find("{transcript}")
-    if idx < 0:
-        return prompt.rstrip("\n") + "\n\n" + line.rstrip("\n")
-    line_start = prompt.rfind("\n", 0, idx) + 1
-    return prompt[:line_start] + line + prompt[line_start:]
-
-
 def _term_exclusion_state() -> dict:
     """terms = 제외 용어 표시명, senses = 용어별 뜻(칩 툴팁), shared = 통합 제외로 딸려 온 용어, keep = 뜻이 달라 남길 각주 키
     ('용어 키\x01설명 키', common.js `_defKey`와 같은 규칙). 판정이 없는 각주는 예전처럼 뺀다."""

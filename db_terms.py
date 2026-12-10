@@ -132,7 +132,7 @@ def shared_term_exclusions() -> dict[str, dict]:
 
 
 def effective_term_exclusions() -> dict[str, dict]:
-    """각주를 실제로 빼는 목록 = yt 목록 + 통합 제외(shared_term_exclusions). 프롬프트·뜻 판정이 쓴다.
+    """각주를 실제로 빼는 목록 = yt 목록 + 통합 제외(shared_term_exclusions). 뜻 판정이 쓴다.
     설정 탭 칩(지우기 가능)은 yt 목록(term_exclusion_senses)만 보인다 — 다른 서비스에서 뺀 것은 거기서 되돌린다."""
     out = dict(db.shared_term_exclusions())
     out.update(db.term_exclusion_senses())
