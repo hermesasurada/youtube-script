@@ -27,6 +27,7 @@ SERVICE = "yt"
 ENABLED = os.environ.get("NAME_FIX", "1") != "0"
 _sem = threading.Semaphore(1)                       # 한 번에 한 편(검색 호출 폭주 방지)
 _NOTE_RE = re.compile(r"<!--NAME_FIX:[^>]*-->\n?")
+_COMPANY_NOTE_RE = re.compile(r"<!--COMPANY_FIX:[^>]*-->\n?")
 
 
 def doc_id(summary_path: str) -> str:
@@ -78,28 +79,31 @@ def process(summary_path: str, *, dry_run: bool = False, on_change=None) -> dict
         title = (re.search(r"^# (.+)$", md, re.M) or [None, ""])[1]
         changed = {"n": 0}
 
-        def apply(_doc, mapping):
+        def rewrite(replace, pairs, note_re, tag):
+            """'## 2.'(한눈 요약)부터만 replace(body)로 고치고 제목 앞에 흔적 주석을 남긴다. 바꾼 개수."""
             with document_io.summary_lock(summary_path):
                 cur = open(summary_path, encoding="utf-8", errors="replace").read()
-                # 제목(H1)·메타정보 표는 인명 교정 대상이 아니다(2026-10-15 사용자 지시) — '## 2.'(한눈 요약)부터만 바꾼다.
+                # 제목(H1)·메타정보 표는 교정 대상이 아니다(2026-10-15 사용자 지시).
                 cut = cur.find("\n## 2.")
                 if cut < 0:                                   # 한눈 요약 생성이 실패하면 2절이 없다
                     cut = cur.find("\n## 3.")
                 head, body = (cur[:cut], cur[cut:]) if cut >= 0 else ("", cur)
-                body, n = name_resolver.replace_names(body, mapping)
-                new = head + body
+                body, n = replace(body)
                 if not n:
-                    return
-                pairs = sorted({f"{s}→{d}" for s, d in mapping})
-                note = "<!--NAME_FIX: " + "; ".join(pairs) + "-->\n"
-                new = _NOTE_RE.sub("", new)
+                    return 0
+                note = f"<!--{tag}: " + "; ".join(sorted(pairs)) + "-->\n"
+                new = note_re.sub("", head + body)
                 # 근거 확인·되돌리기용 흔적 — 맨 앞의 모델 표시 주석은 그대로 두고 제목 바로 앞에 넣는다
                 h1 = re.search(r"^# ", new, re.M)
                 new = new[:h1.start()] + note + new[h1.start():] if h1 else note + new
                 document_io.atomic_write_text(summary_path, new)
-                changed["n"] = n
             if on_change:
                 on_change(summary_path)
+            return n
+
+        def apply(_doc, mapping):
+            changed["n"] += rewrite(lambda body: name_resolver.replace_names(body, mapping),
+                                    {f"{s}→{d}" for s, d in mapping}, _NOTE_RE, "NAME_FIX")
 
         detect_choice, lookup_choice = _saved_choices()
         res = name_resolver.process_docs(
@@ -109,6 +113,8 @@ def process(summary_path: str, *, dry_run: bool = False, on_change=None) -> dict
             detect_choice=detect_choice, lookup_choice=lookup_choice)
         out = (res or {}).get(doc_id(summary_path), {})
         out["changed"] = changed["n"]
+        out["companies"] = _fix_companies(summary_path, md, title, detect_choice, lookup_choice, rewrite,
+                                          dry_run=dry_run)
         if out.get("mapping") or out.get("people"):
             log.info("name_fix %s: 치환 %d건 %s, 인물 %d명", os.path.basename(summary_path), changed["n"],
                      out.get("mapping"), len(out.get("people") or []))
@@ -116,6 +122,30 @@ def process(summary_path: str, *, dry_run: bool = False, on_change=None) -> dict
     except Exception as e:                          # noqa: BLE001 — 본업 보호
         log.warning("name_fix 실패(요약은 그대로): %s: %s", os.path.basename(summary_path), e)
         return {}
+
+
+def _fix_companies(summary_path, md, title, detect_choice, lookup_choice, rewrite, *, dry_run=False) -> list:
+    """회사명 전사 오류 교정(2026-12-12 사용자 지시, 보수적 — 조건은 name_resolver.resolve_companies).
+    인명 교정 뒤에 돈다. 결과 목록(바꾼 것은 target이 있다)."""
+    found = name_resolver.resolve_companies(SERVICE, doc_id(summary_path), _detect_text(md),
+                                            date=_doc_date(summary_path), title=title,
+                                            detect_choice=detect_choice, lookup_choice=lookup_choice,
+                                            dry_run=dry_run) or []
+    fixes = [f for f in found if f.get("target")]
+    if fixes and not dry_run:
+        def replace(body):
+            total = 0
+            for f in fixes:
+                body, n = name_resolver.replace_company(body, f["written"], f["target"], f.get("korean"))
+                total += n
+            return body, total
+        n = rewrite(replace, {f"{f['written']}→{f['target']}" for f in fixes}, _COMPANY_NOTE_RE, "COMPANY_FIX")
+        log.info("name_fix 회사명 %s: %d곳 %s", os.path.basename(summary_path), n,
+                 [(f["written"], f["target"]) for f in fixes])
+    elif found:
+        log.info("name_fix 회사명 의심 %s: %s", os.path.basename(summary_path),
+                 [(f["written"], f.get("reason")) for f in found])
+    return found
 
 
 def schedule(summary_path: str, on_change=None) -> None:
