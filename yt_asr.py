@@ -261,7 +261,32 @@ def _usage(resp: dict) -> dict:
             "model": resp.get("model")}
 
 
+FREE_RETRIES = int(os.environ.get("GEMINI_FREE_RETRIES", "2"))
+FREE_RETRY_WAIT_SEC = float(os.environ.get("GEMINI_FREE_RETRY_WAIT_SEC", "30"))
+
+
 def run_gemini(job_id: str, audio_path: str, value: str, *, title: str | None = None) -> tuple[int, str]:
+    """Gemini 칸 하나. 무료 칸은 실패하면 30초 간격으로 2회 더 시도한 뒤 다음 칸으로 넘긴다(2026-12-11 사용자 지시 —
+    yt 2487: 무료가 503 '수요 몰림'으로 5초 만에 실패해 바로 유료로 넘어갔다). 키가 없으면 다시 하지 않는다."""
+    import yt_core
+    rc, reason = _gemini_once(job_id, audio_path, value, title=title)
+    if rc == 0 or parse(value)[1] != "free" or reason.startswith("Gemini 무료 키 없음"):
+        return rc, reason
+    stop = yt_core.jobs[job_id]["stop_event"]
+    for n in range(1, FREE_RETRIES + 1):
+        yt_core.jobs[job_id]["queue"].put(
+            f"{label_of(value)} 무료 실패: {reason[:120]} — {FREE_RETRY_WAIT_SEC:.0f}초 뒤 재시도 {n}/{FREE_RETRIES}")
+        log.warning("gemini free failed (%s) — retry %d/%d in %.0fs: %s", reason[:120], n, FREE_RETRIES,
+                    FREE_RETRY_WAIT_SEC, os.path.basename(audio_path))
+        if stop.wait(FREE_RETRY_WAIT_SEC):
+            return 1, "중지됨"
+        rc, reason = _gemini_once(job_id, audio_path, value, title=title)
+        if rc == 0:
+            return rc, reason
+    return rc, reason
+
+
+def _gemini_once(job_id: str, audio_path: str, value: str, *, title: str | None = None) -> tuple[int, str]:
     """Gemini Transcribe 1회 → `<audio>.json`(whisper 모양). (0, '') 성공 / (1, 사유) 실패.
 
     이력은 llm_log에 1행(service yt, purpose transcribe). 무료 키는 cost 0으로 남긴다."""

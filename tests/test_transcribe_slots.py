@@ -145,3 +145,30 @@ def test_settings_api_roundtrip():
         assert db.get_transcribe_slots() == [FREE, WHISPER]
     finally:
         db.set_transcribe_slots(before)
+
+
+def test_free_slot_retries_twice_30s_apart(monkeypatch):
+    """2026-12-11 사용자 지시: 무료 칸은 실패하면 30초 간격으로 2회 재시도(유료·키 없음은 재시도 없음)."""
+    import threading
+    import queue as _queue
+    import yt_core
+    yt_core.jobs["t-free"] = {"queue": _queue.Queue(), "stop_event": threading.Event()}
+    waits = []
+    monkeypatch.setattr(yt_core.jobs["t-free"]["stop_event"], "wait", lambda s: waits.append(s) or False)
+    results = iter([(1, "HTTP 503: high demand"), (1, "HTTP 503: high demand"), (0, "")])
+    calls = []
+    monkeypatch.setattr(yt_asr, "_gemini_once", lambda j, a, v, title=None: calls.append(v) or next(results))
+    assert yt_asr.run_gemini("t-free", "/x.mp3", "gemini/free/gemini-transcribe-1") == (0, "")
+    assert len(calls) == 3 and waits == [30.0, 30.0]
+    calls.clear(); waits.clear()
+    monkeypatch.setattr(yt_asr, "_gemini_once", lambda j, a, v, title=None: calls.append(v) or (1, "HTTP 503"))
+    assert yt_asr.run_gemini("t-free", "/x.mp3", "gemini/free/gemini-transcribe-1")[0] == 1
+    assert len(calls) == 3                                       # 처음 1번 + 재시도 2번, 그다음은 다음 칸
+    calls.clear()
+    assert yt_asr.run_gemini("t-free", "/x.mp3", "gemini/paid/gemini-transcribe-1")[0] == 1
+    assert len(calls) == 1                                       # 유료는 재시도 없음
+    calls.clear()
+    monkeypatch.setattr(yt_asr, "_gemini_once", lambda j, a, v, title=None: calls.append(v) or (1, "Gemini 무료 키 없음(x)"))
+    yt_asr.run_gemini("t-free", "/x.mp3", "gemini/free/gemini-transcribe-1")
+    assert len(calls) == 1                                       # 키가 없으면 기다려도 소용없다
+    yt_core.jobs.pop("t-free", None)
