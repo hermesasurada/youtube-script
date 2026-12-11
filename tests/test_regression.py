@@ -1110,7 +1110,7 @@ def test_queue_claim_and_stale_recovery(monkeypatch):
 
 
 def test_queue_interrupted_recovery_is_immediate_and_keeps_transcript():
-    """독점 모니터 재시작은 고아 claim을 즉시 되살리고 완성 전사 경로를 보존한다."""
+    """독점 모니터 재시작은 고아 claim을 즉시 되살리고, 본편은 pending·캡처 재시도는 kf_retry로 복귀한다."""
     db.init()
     conn = db._conn()
     conn.execute("DELETE FROM watch_queue")
@@ -1118,12 +1118,23 @@ def test_queue_interrupted_recovery_is_immediate_and_keeps_transcript():
     claimed = db.queue_claim_one()
     db.queue_set_txt_path(claimed["id"], "/tmp/completed-transcript.md")
 
-    assert db.queue_recover_interrupted() == 1
+    db.enqueue_video("restart-kf", "https://youtu.be/restart-kf", "restart-kf", "UC1")
+    kf_id = conn.execute("SELECT id FROM watch_queue WHERE yt_id='restart-kf'").fetchone()["id"]
+    db.queue_mark_kf_retry(kf_id, "/tmp/kf-done.md", reason="캡처 실패", retry_after_seconds=0)
+    kf_claimed = db.queue_claim_kf_retry()
+    assert kf_claimed and kf_claimed["id"] == kf_id
+
+    assert db.queue_recover_interrupted() == 2
     row = db.queue_row(claimed["id"])
     assert row["status"] == "pending"
     assert row["txt_path"] == "/tmp/completed-transcript.md"
     assert row["error_kind"] == "worker_interrupted"
     assert row["claimed_at"] is None
+
+    kf_row = db.queue_row(kf_id)
+    assert kf_row["status"] == "kf_retry"
+    assert kf_row["txt_path"] == "/tmp/kf-done.md"
+    assert kf_row["claimed_at"] is None
 
 
 def test_queue_idle_when_nothing_has_been_processed():
@@ -1351,16 +1362,17 @@ def test_capture_download_retry_trigger_covers_empty_file():
 
 
 def test_kf_retry_claim_honors_next_retry_at(tmp_path, monkeypatch):
-    """post_live로 미뤄둔 캡처 재시도는 due 전에는 꺼내지 않는다."""
+    """캡처 재시도 예약은 기본 10분 뒤 due이며, post_live로 미룬 건도 due 전에는 꺼내지 않는다."""
     import importlib
     monkeypatch.setenv("INDEX_DB", str(tmp_path / "t.db"))
     import db as _db
     importlib.reload(_db); _db.init()
+    _db._conn().execute("DELETE FROM watch_queue")
     _db.enqueue_video("vid1", "http://x", "제목", "ch1", status="pending")
     qid = _db._conn().execute("SELECT id FROM watch_queue WHERE yt_id='vid1'").fetchone()["id"]
     _db.queue_mark_kf_retry(qid, "/tmp/x.md", reason="캡처 실패")
-    assert _db.queue_claim_kf_retry() is not None          # 즉시 due
-    _db.queue_set_status(qid, "kf_retry")                  # claim이 processing으로 바꿨으니 되돌림
+    assert _db.queue_row(qid)["next_retry_at"] is not None
+    assert _db.queue_claim_kf_retry() is None              # 같은 drain()에서 즉시 재시도하지 않는다
     _db.queue_defer_kf_retry(qid, 3600, "VOD 처리 대기")
     assert _db.queue_claim_kf_retry() is None              # 1시간 뒤까지 잠금
     _db.queue_defer_kf_retry(qid, -1, "due 지남")

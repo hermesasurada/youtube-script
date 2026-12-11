@@ -522,13 +522,15 @@ def queue_recover_interrupted() -> int:
 
     watch_queue를 claim하는 주체는 단일 인스턴스 channel_monitor뿐이다. 따라서
     모니터 락을 획득한 직후 남아 있는 processing 행은 이전 프로세스/시스템 종료로
-    끊긴 작업이다. pending으로 되돌리되 txt_path는 보존해 완료된 전사를 재사용한다.
+    끊긴 작업이다. 본편은 pending으로 되돌려 완료된 전사를 재사용하고, 캡처
+    재시도 중이던 행(kf_attempts > 0)은 kf_retry로 되돌려 중복 요약을 막는다.
     """
     now = db._now()
     with db._lock:
         cur = db._conn().execute(
             """UPDATE watch_queue
-                  SET status = 'pending', reason = '중단된 작업 즉시 복구',
+                  SET status = CASE WHEN kf_attempts > 0 THEN 'kf_retry' ELSE 'pending' END,
+                      reason = '중단된 작업 즉시 복구',
                       error_kind = 'worker_interrupted', next_retry_at = NULL,
                       claimed_at = NULL, updated_at = ?
                 WHERE status = 'processing'""",
@@ -537,14 +539,20 @@ def queue_recover_interrupted() -> int:
         return cur.rowcount
 
 
-def queue_mark_kf_retry(qid: int, txt_path: str, reason: str = "") -> None:
-    """요약은 완료됐으나 캡처만 실패 → 다음 주기 캡처 재시도 예약(전사경로 보관, 시도횟수 +1)."""
+def queue_mark_kf_retry(qid: int, txt_path: str, reason: str = "", *,
+                        retry_after_seconds: int | float = 600) -> None:
+    """요약은 완료됐으나 캡처만 실패 → 다음 주기(기본 10분 뒤) 캡처 재시도 예약.
+
+    next_retry_at을 비워 두면 같은 drain()의 _drain_kf_retry_one()이 즉시 꺼내
+    단 1회뿐인 재시도를 같은 일시 오류에 소진한다(2026-12-12 실측).
+    """
+    next_at = db._after(retry_after_seconds) if retry_after_seconds and retry_after_seconds > 0 else None
     with db._lock:
         db._conn().execute(
             "UPDATE watch_queue SET status = 'kf_retry', txt_path = ?, "
-            "kf_attempts = kf_attempts + 1, reason = ?, updated_at = ?, claimed_at = NULL "
-            "WHERE id = ?",
-            (txt_path, reason, db._now(), qid),
+            "kf_attempts = kf_attempts + 1, reason = ?, next_retry_at = ?, "
+            "updated_at = ?, claimed_at = NULL WHERE id = ?",
+            (txt_path, reason, next_at, db._now(), qid),
         )
 
 

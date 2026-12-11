@@ -45,7 +45,7 @@ YouTube 영상을 전사(whisper.cpp)하고 한국어로 요약·캡처해 서�
   - 음성(`yt_jobs.run_job`)과 영상(`kf_frames.download_video`)이 `download_with_retry`를 함께 쓴다: 3번 시도, 1번 실패 → 곧바로 2번, 2번 실패 → 75초 뒤 3번.
   - **대체 클라이언트를 쓰는 시도와 재시도 조건은 호출처가 넘긴다** — 음성은 3번째에 대체·403만 재시도, 영상은 1번째에 대체·빈 파일·포맷 없음·SABR까지 재시도. 실측으로 따로 맞춘 값이라 하나로 합치지 않는다.
   - 스트림 잘림 감지(`after_download`)·취소 확인(`should_stop`)·알림 문구(`on_retry`)는 호출처가 넘긴다.
-  - **403이 잦아지면 먼저 yt-dlp 버전을 본다**(2026-11-19 실측): 2026.7.4(넉 달 묵음)에서 기본 클라이언트(android_vr)가 모든 영상에서 403이라 3번째 대체 시도에만 기대고 있었고, 그 시도까지 막히면 통째로 실패했다. 2026.10.26으로 올리자 기본·대체 모두 한 번에 받았다. 올릴 때는 임시 venv에서 기본·대체 다운로드를 먼저 시험하고, `requirements.txt` 핀도 함께 바꾼 뒤 서버를 재시작한다. bgutil 플러그인은 실행 중인 토큰 서버(4416)와 같은 1.3.1을 유지한다.
+  - **403이 잦아지면 먼저 yt-dlp 버전을 본다**(2026-11-19·12-12 실측): 2026.7.4(넉 달 묵음)에서 기본 클라이언트(android_vr)가 모든 영상에서 403이었고, 2026.10.26에서도 11-23부터 deno n-challenge(`addOnDisposeCallback`) 오류·403이 잦아 2026.12.6(`yt-dlp-ejs 0.9.0`)으로 올려 해결했다. 올릴 때는 임시 venv에서 기본·대체 다운로드를 먼저 시험하고, `requirements.txt` 핀도 함께 바꾼 뒤 서버를 재시작한다. bgutil 플러그인은 실행 중인 토큰 서버(4416)와 같은 1.3.1을 유지한다.
 - **캡처는 `kf_*` 네 모듈 + 진입점**(11-17)
   - `kf_base`(설정값·ffmpeg 경로·`_hms`) / `kf_targets`(요약·전사에서 캡처 대상 고르기, 오프닝 제외) / `kf_frames`(영상 받기·후보 프레임 추출) / `kf_vision`(비전 판정 `classify_and_assign`, 실패 사유 `_LAST_VISION_ERR`).
   - `keyframe_report.py`에는 진입점 `generate_keyframes`와 요약 md에 끼워 넣는 코드만 남는다.
@@ -224,6 +224,7 @@ YouTube 영상을 전사(whisper.cpp)하고 한국어로 요약·캡처해 서�
 
 ## 채널 감시와 큐
 
+- **캡처 재시도 예약(`db.queue_mark_kf_retry`)은 `next_retry_at`을 10분 뒤로 잡는다**(2026-12-12): 비워 두면 같은 `drain()`의 `_drain_kf_retry_one()`이 즉시 꺼내 1회뿐인 재시도를 같은 일시 오류에 소진한다. 중단 복구(`db.queue_recover_interrupted`)는 `kf_attempts > 0`인 `processing` 행을 `pending`이 아닌 `kf_retry`로 되돌려 중복 요약을 막는다.
 - **중복 정리는 요약까지 끝난 이력에만 적용한다**(`db.has_summary_for_yt_id`). 전사만 남은 반쪽 이력을 중복으로 닫으면 요약이 영영 생기지 않는다.
 - 요약 대기시간은 `MONITOR_SUMM_TIMEOUT`(기본 1800초, 사용자 결정)이고 영상 처리 주기 10분과는 별개다.
 - **광고 영상은 건너뛴다**: 새 영상 제목에 광고 표기 태그가 있으면 `skipped`(사유 `ad`)로 둔다(`is_ad_title` — 괄호로 감싼 AD·광고·유료광고·Sponsored, 해시태그 `#광고`; 'ADR'·'AD램'은 걸리지 않는다). 수동 큐는 막지 않는다.
