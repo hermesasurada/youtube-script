@@ -2984,3 +2984,18 @@ def test_transcriber_marker_on_summary(tmp_path, monkeypatch):
     assert yt_summary._transcriber_line(str(summ / "20261211" / "a.md")) == "<!--TRANSCRIBE_MODEL:Whisper large-v3-->\n\n"
     assert yt_summary._transcriber_line(None) == ""
     assert "transcriber" in yt_core._MD_META_ORDER
+
+
+def test_start_accepts_per_job_transcribe_slots(monkeypatch):
+    """2026-12-11: /start에 transcribe_slots를 주면 그 잡만 그 슬롯으로 전사한다(검증 실패면 400)."""
+    started = []
+    monkeypatch.setattr(yt_jobs, "_job_guard", lambda *a, **k: started.append(a))
+    monkeypatch.setattr(db, "get_transcribe_slots", lambda: ["local/macmini/whisper-large-v3"])
+    c = app.app.test_client()
+    bad = c.post("/start", json={"url": "https://www.youtube.com/watch?v=x", "transcribe_slots": ["nope/x/y"]})
+    assert bad.status_code == 400
+    ok = c.post("/start", json={"url": "https://www.youtube.com/watch?v=x",
+                                "transcribe_slots": ["local/macmini/whisper-large-v3"]}).get_json()
+    assert yt_core.jobs[ok["job_id"]]["transcribe_slots"] == ["local/macmini/whisper-large-v3"]
+    plain = c.post("/start", json={"url": "https://www.youtube.com/watch?v=x"}).get_json()
+    assert yt_core.jobs[plain["job_id"]]["transcribe_slots"] is None

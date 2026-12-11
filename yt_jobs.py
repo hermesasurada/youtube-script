@@ -261,8 +261,9 @@ def _transcribe_with_slots(job_id: str, audio_path: str, lang: str, thr: str, to
     Gemini 결과는 whisper JSON 모양으로 같은 자리(<오디오>.json)에 쓰여 뒤 단계가 그대로 탄다."""
     q = yt_core.jobs[job_id]["queue"]
     stop = yt_core.jobs[job_id]["stop_event"]
+    slots = yt_core.jobs[job_id].get("transcribe_slots")     # /start에서 이 잡만 지정한 슬롯(있으면 우선)
     try:
-        slots = db.get_transcribe_slots()
+        slots = slots or db.get_transcribe_slots()
     except Exception as e:  # noqa: BLE001 — 설정을 못 읽어도 전사는 whisper로 계속한다
         log.warning("transcribe slots unreadable: %s", e)
         slots = list(yt_asr.DEFAULT_SLOTS)

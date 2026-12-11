@@ -11,6 +11,7 @@ import uuid
 from flask import Response, jsonify, render_template, request, send_file
 from yt_web import app
 import db
+import yt_asr
 import yt_core
 import yt_web
 import yt_jobs
@@ -90,6 +91,11 @@ def start():
         if not data.get("start_sec"):
             data["start_sec"] = yt_queue._extract_start_sec(url)
 
+    # 이 잡만 쓸 전사 슬롯(2026-12-11 — 모델별 재전사 시험). 없으면 설정창 슬롯을 따른다.
+    tr_slots = data.get("transcribe_slots")
+    if tr_slots is not None and not yt_asr.is_valid(tr_slots, db.get_transcribe_slots()):
+        return yt_core._json({"error": "유효하지 않은 전사 슬롯입니다."}, 400)
+
     job_id = str(uuid.uuid4())
     with yt_core.jobs_lock:
         yt_core.jobs[job_id] = {
@@ -105,6 +111,7 @@ def start():
             "error_stage":    "",
             "error_message":  "",
             "last_log":       "",
+            "transcribe_slots": list(tr_slots) if tr_slots is not None else None,
         }
 
     target = yt_jobs.run_file_job if source == "file" else yt_jobs.run_job
