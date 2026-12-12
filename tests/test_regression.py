@@ -2899,8 +2899,8 @@ def test_settings_channel_tab_uses_shared_list_with_logo_search_and_order():
 
 
 def test_auto_detected_live_is_skipped_manual_waits(monkeypatch):
-    """자동 감지 라이브는 예정·진행·다시보기 모두 건너뛴다(2026-11-03 사용자 지시). 수동 등록분과
-    프리미어는 예전처럼 기다린다."""
+    """자동 감지 라이브는 예정·다시보기를 건너뛰고 진행 중은 끝난 뒤 판정한다(2026-11-03 사용자 지시,
+    2026-12-12 프리미어 보정). 수동 등록분과 프리미어는 기다린다."""
     class FakeYDL:
         def __init__(self, *_a, **_k): pass
         def __enter__(self): return self
@@ -2913,10 +2913,13 @@ def test_auto_detected_live_is_skipped_manual_waits(monkeypatch):
             return {"live_status": url, "duration": 3600}
     monkeypatch.setattr(cm_base.yt_dlp, "YoutubeDL", FakeYDL)
     fv = cm_detect.filter_verdict
-    for status in ("was_live", "post_live", "is_live"):
+    for status in ("was_live", "post_live"):
         ok, reason = fv(status)
         assert not ok and reason == f"live_skip:{status}"
         assert cm_detect._defer_policy(reason)[0] is False
+    # 진행 중은 프리미어 상영일 수 있다(2026-12-12 Harari) — 확정 제외하지 않고 끝난 뒤 다시 본다
+    assert fv("is_live") == (False, "live:is_live")
+    assert cm_detect._defer_policy("live:is_live")[:2] == (True, 1800)
     ok, reason = fv("upcoming")
     assert not ok and reason.startswith("live_skip:upcoming")
     assert fv("not_live") == (True, "")

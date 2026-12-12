@@ -228,7 +228,8 @@ YouTube 영상을 전사(whisper.cpp)하고 한국어로 요약·캡처해 서�
 - **중복 정리는 요약까지 끝난 이력에만 적용한다**(`db.has_summary_for_yt_id`). 전사만 남은 반쪽 이력을 중복으로 닫으면 요약이 영영 생기지 않는다.
 - 요약 대기시간은 `MONITOR_SUMM_TIMEOUT`(기본 1800초, 사용자 결정)이고 영상 처리 주기 10분과는 별개다.
 - **광고 영상은 건너뛴다**: 새 영상 제목에 광고 표기 태그가 있으면 `skipped`(사유 `ad`)로 둔다(`is_ad_title` — 괄호로 감싼 AD·광고·유료광고·Sponsored, 해시태그 `#광고`; 'ADR'·'AD램'은 걸리지 않는다). 수동 큐는 막지 않는다.
-- **라이브는 건너뛴다**: 자동 감지분은 예정·진행 중·끝난 다시보기(`is_live`·`post_live`·`was_live`)를 모두 `skipped`(사유 `live_skip:…`, error_kind `live_skipped`)로 확정 제외한다(`filter_verdict`·`_defer_policy`). 필요한 라이브는 수동 등록한다.
+- **라이브는 건너뛴다**: 자동 감지분은 방송 예정(`This live event will begin`)과 끝난 다시보기(`post_live`·`was_live`)를 `skipped`(사유 `live_skip:…`, error_kind `live_skipped`)로 확정 제외한다(`filter_verdict`·`_defer_policy`). 필요한 라이브는 수동 등록한다.
+- **진행 중(`is_live`)은 바로 제외하지 않는다**(2026-12-12): 프리미어도 상영 중에는 yt-dlp가 `is_live`로 보고해 라이브와 가를 수 없다(Yuval Noah Harari 'When your first love is an AI'가 공개 9분 뒤 감지돼 확정 제외되고 8시간 처리되지 않았다. 지금은 `not_live`). 자동 감지분도 `live:is_live`로 30분마다 재확인해, 끝난 뒤 `was_live`·`post_live`면 건너뛰고 `not_live`면 처리한다.
 - 수동 등록분(`channel_id='manual'`)은 방송이 끝나기를 기다렸다가 다시보기를 처리한다. 프리미어는 라이브가 아니라 공개를 기다린 뒤 처리한다.
 - **자동수집을 껐다 켜면 그동안 쌓인 영상은 제외한다**: `db.set_channel_enabled`가 `channels.resumed_at`을 남기고, `poll_channels`는 그보다 이른 미처리 영상을 `skipped`(사유 '수집 재개 전 영상')로 기록만 한다. 끄기 전에 이미 `pending`이던 영상은 그대로 처리된다.
 - **RSS 대체**(`yt_listing.py`): YouTube RSS가 실패한 채널만 `/channel/<UC>/videos`를 Accept-Language ko로 읽어 대신한다. **이미 아는 영상 앞까지만** 새 영상으로 본다(`until_known`, 기준이 없으면 넣지 않음 — 백필 방지). 게시일은 근사값이고 Shorts 탭은 읽지 않는다.

@@ -73,8 +73,9 @@ def filter_verdict(url: str, min_dur: int = cm_base.MIN_DUR, *, allow_live: bool
     """메타 확인 후 (처리해도 되는가, 사유). yt-dlp로 길이/라이브 판별.
 
     min_dur: 이 채널의 최소 길이(초). 0이면 길이 제한 면제.
-    라이브는 자동 감지분이면 건너뛴다(2026-11-03 사용자 지시 — 예정·진행·끝난 다시보기 모두,
-    사유 'live_skip:…'로 확정 제외). allow_live=True(수동 등록분)면 예전처럼 방송이 끝나기를 기다린다.
+    라이브는 자동 감지분이면 건너뛴다(2026-11-03 사용자 지시 — 예정·끝난 다시보기는 사유 'live_skip:…'로
+    확정 제외, 진행 중은 프리미어일 수 있어 끝난 뒤 판정). allow_live=True(수동 등록분)면 방송이 끝나기를
+    기다렸다가 다시보기를 처리한다.
     프리미어(미리 올린 영상의 첫 공개)는 라이브가 아니다 — 공개 전엔 기다리고 공개 뒤 처리한다.
     """
     if "/shorts/" in url:
@@ -90,10 +91,13 @@ def filter_verdict(url: str, min_dur: int = cm_base.MIN_DUR, *, allow_live: bool
             return False, f"live_skip:upcoming {e}"[:80]
         return False, f"meta_error:{e}"[:80]
     live = info.get("live_status")
-    if not allow_live and live in ("is_live", "post_live", "was_live"):
-        return False, f"live_skip:{live}"      # 라이브는 진행 중이든 끝났든 건너뛴다
+    if not allow_live and live in ("post_live", "was_live"):
+        return False, f"live_skip:{live}"      # 끝난 라이브(다시보기)는 건너뛴다
+    # 진행 중(is_live)은 라이브 방송인지 프리미어 상영 중인지 이 시점엔 가를 수 없다 — 자동 감지분도
+    # 끝날 때까지 재확인하고, 끝난 뒤 was_live·post_live면 위에서 건너뛰고 not_live(프리미어)면 처리한다
+    # (2026-12-12: Yuval Noah Harari 프리미어가 상영 중 is_live로 보여 확정 제외돼 8시간 처리되지 않음).
     if live in ("is_live", "is_upcoming"):
-        return False, f"live:{live}"           # 예정(프리미어일 수 있음)·수동 라이브는 끝나기를 기다린다
+        return False, f"live:{live}"           # 예정·진행 중은 끝나기를 기다린다
     dur = float(info.get("duration") or 0)
     if min_dur and dur and dur <= min_dur:
         return False, f"short:{int(dur)}s"      # 최소 길이 이하 제외(min_dur=0이면 면제)
