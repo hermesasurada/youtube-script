@@ -189,6 +189,26 @@
    *  1) `## 메타정보` + 표  → 칩 헤더(.ys-meta): 업로더·날짜·길이/압축률·YouTube 링크
    *  2) `## 한눈 요약` + ul → 강조 callout 카드(.ys-tldr)
    */
+  /**
+   * 메타정보 표의 '길이' 칸 → 'N분'(2026-12-12 사용자 지시 '길이는 분으로만 표기'). 요약마다 표기가 제각각이라
+   * ('29분 48초'·'47:40'·'1:20:47'·'약 2시간 13분'·'8분 57초 (537초)'·'1041초 (약 17분 21초)') 초로 환산해
+   * 반올림한다(최소 1분). 괄호 밖에서 못 읽으면 괄호 안 값을 쓰고, 그래도 못 읽으면 원문 그대로 둔다.
+   */
+  function _durationSeconds(text) {
+    const t = String(text || '').replace(/,/g, '');
+    const hms = t.match(/(?:^|[^\d:])(\d{1,3}):(\d{2})(?::(\d{2}))?(?![\d:])/);
+    if (hms) return hms[3] != null ? (+hms[1]) * 3600 + (+hms[2]) * 60 + (+hms[3]) : (+hms[1]) * 60 + (+hms[2]);
+    const parts = (s) => {
+      const h = s.match(/(\d+)\s*시간/), m = s.match(/(\d+)\s*분/), sec = s.match(/(\d+)\s*초/);
+      return (h ? +h[1] * 3600 : 0) + (m ? +m[1] * 60 : 0) + (sec ? +sec[1] : 0);
+    };
+    return parts(t.replace(/\([^)]*\)/g, '')) || parts(t);
+  }
+  function _durationMinutesHtml(cell) {
+    const sec = _durationSeconds(cell.textContent);
+    return sec > 0 ? `${Math.max(1, Math.round(sec / 60))}분` : cell.innerHTML;
+  }
+
   function _decorateSummary(html, model, compress, transcriber) {
     if (typeof document === 'undefined') return html;
     const tpl = document.createElement('template');
@@ -205,10 +225,7 @@
       });
       // 컴팩트 모드(모바일): 칩 텍스트를 줄이고 한 줄 우선으로 배치
       const compact = !!global.YS_META_COMPACT;
-      let durHtml = kv['길이'] ? kv['길이'].innerHTML : '';
-      if (compact && durHtml && /분/.test(durHtml)) {
-        durHtml = durHtml.replace(/\s*\d+초\s*$/, '');   // '1시간 58분 14초' → '1시간 58분'
-      }
+      const durHtml = kv['길이'] ? _durationMinutesHtml(kv['길이']) : '';
       const row1 = [], row2 = [];
       if (kv['업로더']) row1.push(`<span class="ys-chip ys-chip-up">${kv['업로더'].innerHTML}</span>`);
       if (kv['날짜']) {
@@ -226,8 +243,14 @@
       }
       const urlA = kv['URL'] && kv['URL'].querySelector('a');
       if (urlA) row2.push(`<a class="ys-chip ys-chip-link" href="${attrEscape(_safeHref(urlA.getAttribute('href')))}" target="_blank" rel="noopener noreferrer">${compact ? 'YouTube' : 'YouTube에서 보기 ↗'}</a>`);
-      if (model) row2.push(`<span class="ys-chip ys-chip-model" data-model="${escapeHtml(model)}" title="이 요약을 생성한 LLM 모델">${_modelMarkHtml(model)}${escapeHtml(model)}</span>`);
-      if (transcriber) row2.push(`<span class="ys-chip ys-chip-model ys-chip-asr" title="이 영상을 전사한 모델">${compact ? '' : '전사 '}${escapeHtml(transcriber)}</span>`);
+      // 전사 모델 → 요약 모델을 칩 하나로(2026-12-12 사용자 지시 '화살표로 이어서 한 칩으로'). 로고는 요약 모델 앞.
+      const pipe = [];
+      if (transcriber) pipe.push(`<span class="ys-chip-asr">${escapeHtml(transcriber)}</span>`);
+      if (model) pipe.push(`${_modelMarkHtml(model)}<span class="ys-chip-sum">${escapeHtml(model)}</span>`);
+      if (pipe.length) {
+        const title = transcriber && model ? '전사 모델 → 요약 모델' : model ? '이 요약을 생성한 LLM 모델' : '이 영상을 전사한 모델';
+        row2.push(`<span class="ys-chip ys-chip-model"${model ? ` data-model="${escapeHtml(model)}"` : ''} title="${title}">${pipe.join('<span class="ys-chip-arrow" aria-hidden="true">→</span>')}</span>`);
+      }
       const chips = row1.concat(row2);
       if (chips.length) {
         const bar = document.createElement('div');
@@ -2634,6 +2657,7 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
 .ys-chip-up{color:var(--text,#222);font-weight:600;}
 .ys-chip-date,.ys-chip-dur,.ys-chip-model{font-family:inherit;font-size:.75rem;letter-spacing:normal;}
 .ys-model-mark{width:13px;height:13px;object-fit:contain;flex:none;border-radius:2px;}
+.ys-chip-arrow{opacity:.6;margin:0 .06em;}
 .ys-chip a{color:inherit;text-decoration:none;}
 a.ys-chip-link{color:var(--highlight,#2563eb);border-color:color-mix(in oklab,var(--highlight,#2563eb) 38%,transparent);background:var(--highlight-soft,rgba(99,102,241,.08));text-decoration:none;font-weight:600;transition:filter .15s;}
 a.ys-chip-link:hover{filter:brightness(1.12);text-decoration:none;}
