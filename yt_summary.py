@@ -290,6 +290,12 @@ def _clean_summary(text: str) -> str:
     return _ensure_gfm_tables(text)
 
 
+def _has_title(body: str) -> bool:
+    """요약은 항상 '# 제목' H1을 가진다. 없으면 모델의 메타 답이다(2026-12-12, yt 2454: '앞선 요약은 출력 도중
+    중단되어…' 191자가 요약으로 저장됐다) — 실패로 보고 다음 슬롯으로 넘긴다."""
+    return bool(re.search(r"^# \S", body or "", re.M))
+
+
 def _prepare_summary_body(text: str) -> str:
     """저장·송출 직전: CLI 군더더기 제거 후 im-not-ai 결정적 윤문."""
     return _polish_summary(_clean_summary(text))
@@ -495,6 +501,8 @@ def _summarize_ordered(prompt: str, save_path: str | None, model_order=None,
 
             cleaned = _clean_summary(outcome.text)
             body = _polish_summary(cleaned)
+            if not error_msg and body and not _has_title(body):
+                error_msg = f"요약 형식 아님(제목 없음): {body.strip()[:60]}"
             if not error_msg and body:
                 body = _rebuild_brief(body, "opus", slot_model, title, brief)
                 label = yt_models._model_label(used_model or slot_model)
@@ -551,6 +559,8 @@ def _summarize_ordered(prompt: str, save_path: str | None, model_order=None,
                     body = retry
                 else:
                     body, err = "", f"한자·이질 문자 누출({len(leaks)}건) — 재요청 후에도 남음"
+        if body and not _has_title(_clean_summary(body)):
+            body, err = "", f"요약 형식 아님(제목 없음): {body.strip()[:60]}"
         if not body:
             failures.append(f"{label}: {err or '빈 응답'}")
             log.warning("summarize %s 실패 → 다음 모델: %s", key, failures[-1])
@@ -634,6 +644,9 @@ def _summarize_with_claude(prompt: str, save_path: str | None, *, skip_claude: b
     body = _polish_summary(cleaned)
     if not body:
         yield from _yield_grok("Claude 빈 응답")
+        return
+    if not _has_title(body):
+        yield from _yield_grok("Claude 요약 형식 아님(제목 없음)")
         return
     body = _rebuild_brief(body, "opus", yt_models._claude_model(), title, brief)
     cline = _compress_line(body, transcript_chars)

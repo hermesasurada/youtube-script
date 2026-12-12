@@ -3011,3 +3011,21 @@ def test_start_accepts_per_job_transcribe_slots(monkeypatch):
     assert yt_core.jobs[ok["job_id"]]["transcribe_slots"] == ["local/macmini/whisper-large-v3"]
     plain = c.post("/start", json={"url": "https://www.youtube.com/watch?v=x"}).get_json()
     assert yt_core.jobs[plain["job_id"]]["transcribe_slots"] is None
+
+
+def test_ordered_summary_rejects_meta_reply_without_title(monkeypatch):
+    """yt 2454(2026-12-12): H1 없는 메타 답('앞선 요약은 출력 도중 중단되어…')을 요약으로 저장하지 않고 다음 슬롯으로."""
+    calls = []
+    monkeypatch.setattr(
+        yt_summary, "_summarize_with_gpt",
+        lambda prompt, **kwargs: calls.append("gpt") or ("앞선 요약은 출력 도중 중단되어 이어서 다시 작성할 수 없습니다.", ""),
+    )
+    monkeypatch.setattr(
+        yt_summary, "_summarize_with_grok",
+        lambda prompt, **kwargs: calls.append("grok") or ("# Grok 성공\n\n본문", ""),
+    )
+    output = list(yt_summary._summarize_ordered("prompt", None, ["gpt", "grok"], transcript_chars=100))
+    assert calls == ["gpt", "grok"]
+    bodies = [json.loads(chunk[6:].strip()) for chunk in output if chunk.startswith("data: ") and chunk[6:].strip()]
+    assert any("Grok 성공" in body for body in bodies)
+    assert output[-1].startswith("event: done")
