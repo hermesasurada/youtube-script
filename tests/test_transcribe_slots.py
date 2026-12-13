@@ -328,3 +328,63 @@ def test_slot_loop_passes_resolved_language_to_cohere(tmp_path, monkeypatch):
     monkeypatch.setattr(yt_jobs, "_whisper_pass", lambda *a: (_ for _ in ()).throw(AssertionError("whisper 안 돔")))
     assert yt_jobs._transcribe_with_slots(jid, audio, "auto", "4", 600.0) == 0
     assert got == [(COHERE, "ko")] and yt_core.jobs[jid]["transcriber"] == COHERE
+
+
+def _log_db(tmp_path, monkeypatch):
+    path = tmp_path / "calls.db"
+    monkeypatch.setenv("HERMES_LLM_LOG_DB", str(path))
+    monkeypatch.delenv("HERMES_LLM_LOG_DISABLED", raising=False)
+    monkeypatch.setenv("HERMES_LLM_LOG_ALIASES", str(tmp_path / "no-aliases.json"))
+    return path
+
+
+def _rows(path):
+    con = sqlite3.connect(path)
+    con.row_factory = sqlite3.Row
+    return [dict(r) for r in con.execute("SELECT provider, model, purpose, title, status, error, backend, meta FROM calls")]
+
+
+def test_local_slots_leave_llm_log_rows(tmp_path, monkeypatch):
+    """whisper·Cohere 칸도 호출 이력에 1행씩(provider local, purpose transcribe, cost 0) — 2026-12-13 사용자 지시."""
+    import sys
+    db_path = _log_db(tmp_path, monkeypatch)
+    jid, audio = _job(tmp_path)
+    yt_core.jobs[jid]["resolved_language"] = "ko"
+    monkeypatch.setattr(yt_core, "get_file_duration", lambda p: 600.0)
+    # whisper 실패 → Cohere 성공
+    monkeypatch.setattr(db, "get_transcribe_slots", lambda: [WHISPER, COHERE])
+    monkeypatch.setattr(yt_jobs, "_whisper_pass", lambda *a: 3)
+    yt_core.jobs[jid]["last_log"] = "whisper 죽음"
+    fake = tmp_path / "fake_cohere.py"
+    fake.write_text(
+        "import json,sys\n"
+        "a,out,lang,model=sys.argv[1:]\n"
+        "json.dump({'text':'내용 '*400,'language':lang,'load_sec':0.2,'segments':[{'start':0,'end':5,'text':'x',"
+        "'words':[{'word':'내용 '*400,'start':0.0,'end':0.5}]}]},open(out,'w'))\n")
+    monkeypatch.setattr(yt_asr, "COHERE_PYTHON", sys.executable)
+    monkeypatch.setattr(yt_asr, "COHERE_SCRIPT", str(fake))
+    monkeypatch.setattr(yt_asr, "COHERE_MODEL", str(tmp_path))
+    assert yt_jobs._transcribe_with_slots(jid, audio, "auto", "4", 600.0) == 0
+    rows = _rows(db_path)
+    assert [(r["provider"], r["model"], r["purpose"], r["status"]) for r in rows] == [
+        ("local", "whisper-large-v3", "transcribe", "error"), ("local", "cohere-transcribe-2.0", "transcribe", "ok")]
+    w, c = (json.loads(r["meta"]) for r in rows)
+    assert rows[0]["error"] == "whisper 죽음" and rows[0]["backend"] == "whisper.cpp"
+    assert w["cost_usd"] == 0.0 and w["language"] == "ko" and w["audio_sec"] == 600.0
+    assert c["cost_usd"] == 0.0 and c["language"] == "ko" and c["load_sec"] == 0.2 and c["chars"] > 0
+    assert rows[1]["backend"] == "mlx-audio" and rows[1]["title"] == "t"
+
+
+def test_cohere_failure_is_logged(tmp_path, monkeypatch):
+    import sys
+    db_path = _log_db(tmp_path, monkeypatch)
+    jid, audio = _job(tmp_path)
+    fake = tmp_path / "bad.py"
+    fake.write_text("import sys\nopen(sys.argv[2],'w').write('{broken')\n")       # 깨진 출력도 이력에 남는다
+    monkeypatch.setattr(yt_asr, "COHERE_PYTHON", sys.executable)
+    monkeypatch.setattr(yt_asr, "COHERE_SCRIPT", str(fake))
+    monkeypatch.setattr(yt_asr, "COHERE_MODEL", str(tmp_path))
+    rc, reason = yt_asr.run_cohere(jid, audio, COHERE, "en")
+    assert rc == 1 and "JSONDecodeError" in reason
+    (row,) = _rows(db_path)
+    assert row["status"] == "error" and "JSONDecodeError" in row["error"]

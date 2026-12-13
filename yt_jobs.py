@@ -14,6 +14,7 @@ import yt_listing
 import yt_core
 import yt_transcribe
 import yt_asr
+import llm_gateway
 import db
 import logging
 
@@ -280,8 +281,7 @@ def _transcribe_with_slots(job_id: str, audio_path: str, lang: str, thr: str, to
         yt_core.jobs[job_id]["transcriber"] = value
         kind = yt_asr.kind_of(value)
         if kind == "whisper":
-            rc = _whisper_pass(job_id, audio_path, lang, thr, total)
-            reason = "" if rc == 0 else (yt_core.jobs[job_id].get("last_log") or f"종료 코드 {rc}")
+            rc, reason = _whisper_slot(job_id, audio_path, value, lang, thr, total, duration)
         else:
             if kind == "cohere":
                 language = yt_transcribe.resolve_language(job_id, audio_path, lang, total, thr)
@@ -310,6 +310,29 @@ def _transcribe_with_slots(job_id: str, audio_path: str, lang: str, thr: str, to
     if rc == 0:
         log.info("transcribed by %s: %s", yt_core.jobs[job_id].get("transcriber"), os.path.basename(audio_path))
     return rc
+
+
+def _whisper_slot(job_id: str, audio_path: str, value: str, lang: str, thr: str, total: float,
+                  duration: float) -> tuple[int, str]:
+    """whisper 칸 하나 + llm_log 1행(provider local, purpose transcribe, cost 0 — 2026-12-13 사용자 지시).
+
+    1차·붕괴 재전사·대체 언어 재전사를 합친 한 칸이 1행이다. 언어는 최종 사용 언어."""
+    title = (yt_core.jobs[job_id].get("meta") or {}).get("title")
+    call = llm_gateway.llm_begin("local", yt_asr.parse(value)[2], purpose="transcribe", title=title,
+                                 backend="whisper.cpp", meta={"audio_sec": round(duration or 0, 1), "cost_usd": 0.0})
+    rc, reason = 1, ""
+    try:
+        rc = _whisper_pass(job_id, audio_path, lang, thr, total)
+        stopped = yt_core.jobs[job_id]["stop_event"].is_set()
+        reason = "" if rc == 0 else ("중지됨" if stopped else
+                                     (yt_core.jobs[job_id].get("last_log") or f"종료 코드 {rc}"))
+        return rc, reason
+    except Exception as e:  # noqa: BLE001
+        reason = f"{type(e).__name__}: {e}"
+        raise
+    finally:
+        llm_gateway.llm_finish(call, fail=reason if rc != 0 else None,
+                               meta={"language": yt_core.jobs[job_id].get("resolved_language") or lang})
 
 
 def _whisper_pass(job_id: str, audio_path: str, lang: str, thr: str, total: float) -> int:

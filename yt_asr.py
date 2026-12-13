@@ -558,7 +558,8 @@ def cohere_segments(raw: dict) -> list[dict]:
 def run_cohere(job_id: str, audio_path: str, value: str, language: str) -> tuple[int, str]:
     """Cohere 칸 하나 → `<audio>.json`(whisper 모양). (0, '') 성공 / (1, 사유) 실패.
 
-    whisper와 같은 전사 세마포어를 잡는다(같은 GPU). 중지 버튼이면 프로세스를 죽인다."""
+    whisper와 같은 전사 세마포어를 잡는다(같은 GPU). 중지 버튼이면 프로세스를 죽인다.
+    이력은 llm_log에 1행(provider local, purpose transcribe, cost 0 — 2026-12-13 사용자 지시). 세마포어를 잡은 뒤부터 잰다."""
     import yt_core
     q = yt_core.jobs[job_id]["queue"]
     stop = yt_core.jobs[job_id]["stop_event"]
@@ -573,41 +574,17 @@ def run_cohere(job_id: str, audio_path: str, value: str, language: str) -> tuple
     try:
         if stop.is_set():
             return 1, "중지됨"
-        q.put(f"{label_of(value)} 전사 시작(언어 {lang})…")
-        t0 = time.time()
-        with open(log_path, "w", encoding="utf-8") as logf:
-            proc = subprocess.Popen([COHERE_PYTHON, "-I", COHERE_SCRIPT, audio_path, raw_path, lang, COHERE_MODEL],
-                                    stdout=logf, stderr=subprocess.STDOUT)
-            yt_core.jobs[job_id]["proc"] = proc
-            while proc.poll() is None:
-                if stop.wait(1):
-                    proc.kill()
-                    proc.wait()
-                    return 1, "중지됨"
-                if time.time() - t0 > COHERE_TIMEOUT:
-                    proc.kill()
-                    proc.wait()
-                    return 1, f"시간 초과({COHERE_TIMEOUT}초)"
-        yt_core.jobs[job_id]["proc"] = None
+        title = (yt_core.jobs[job_id].get("meta") or {}).get("title")
+        call = llm_gateway.llm_begin("local", parse(value)[2], purpose="transcribe", title=title, backend="mlx-audio",
+                                     meta={"audio_sec": round(yt_core.get_file_duration(audio_path) or 0, 1),
+                                           "language": lang, "cost_usd": 0.0})
         try:
-            with open(log_path, encoding="utf-8", errors="replace") as fh:
-                tail = [l.strip() for l in fh.read().splitlines() if l.strip()]
-        except OSError:
-            tail = []
-        if proc.returncode != 0 or not os.path.exists(raw_path):
-            return 1, f"종료 코드 {proc.returncode}: {(tail[-1] if tail else '')[:300]}"
-        with open(raw_path, encoding="utf-8") as fh:
-            raw = json.load(fh)
-        segs = cohere_segments(raw)
-        if not segs:
-            return 1, "빈 결과"
-        with open(audio_path + ".json", "w", encoding="utf-8") as fh:
-            json.dump({"transcription": segs, "transcriber": value, "language": lang}, fh, ensure_ascii=False)
-        q.put(f"{label_of(value)} 완료: {time.time() - t0:.0f}초(모델 적재 {raw.get('load_sec')}초), "
-              f"{len(raw.get('text') or '')}자")
-        log.info("cohere transcribe ok: %s %s lang=%s %.0fs chars=%d", value, os.path.basename(audio_path), lang,
-                 time.time() - t0, len(raw.get("text") or ""))
-        return 0, ""
+            rc, reason, info = _cohere_proc(job_id, audio_path, value, lang, raw_path, log_path)
+        except Exception as e:  # noqa: BLE001 — 깨진 출력 등도 이력에 남기고 다음 칸으로
+            rc, reason, info = 1, f"{type(e).__name__}: {e}", {}
+        llm_gateway.llm_finish(call, meta=info, fail=reason if rc else None,
+                               status="timeout" if reason.startswith("시간 초과") else "error")
+        return rc, reason
     finally:
         yt_core.jobs[job_id]["proc"] = None
         yt_core._transcribe_sem.release()
@@ -616,3 +593,47 @@ def run_cohere(job_id: str, audio_path: str, value: str, language: str) -> tuple
                 os.remove(p)
             except OSError:
                 pass
+
+
+def _cohere_proc(job_id: str, audio_path: str, value: str, lang: str, raw_path: str,
+                 log_path: str) -> tuple[int, str, dict]:
+    """실행·변환 본체 → (rc, 사유, 이력 meta 추가분)."""
+    import yt_core
+    q = yt_core.jobs[job_id]["queue"]
+    stop = yt_core.jobs[job_id]["stop_event"]
+    q.put(f"{label_of(value)} 전사 시작(언어 {lang})…")
+    t0 = time.time()
+    with open(log_path, "w", encoding="utf-8") as logf:
+        proc = subprocess.Popen([COHERE_PYTHON, "-I", COHERE_SCRIPT, audio_path, raw_path, lang, COHERE_MODEL],
+                                stdout=logf, stderr=subprocess.STDOUT)
+        yt_core.jobs[job_id]["proc"] = proc
+        while proc.poll() is None:
+            if stop.wait(1):
+                proc.kill()
+                proc.wait()
+                return 1, "중지됨", {}
+            if time.time() - t0 > COHERE_TIMEOUT:
+                proc.kill()
+                proc.wait()
+                return 1, f"시간 초과({COHERE_TIMEOUT}초)", {}
+    yt_core.jobs[job_id]["proc"] = None
+    try:
+        with open(log_path, encoding="utf-8", errors="replace") as fh:
+            tail = [l.strip() for l in fh.read().splitlines() if l.strip()]
+    except OSError:
+        tail = []
+    if proc.returncode != 0 or not os.path.exists(raw_path):
+        return 1, f"종료 코드 {proc.returncode}: {(tail[-1] if tail else '')[:300]}", {}
+    with open(raw_path, encoding="utf-8") as fh:
+        raw = json.load(fh)
+    info = {"load_sec": raw.get("load_sec"), "chars": len(raw.get("text") or "")}
+    segs = cohere_segments(raw)
+    if not segs:
+        return 1, "빈 결과", info
+    with open(audio_path + ".json", "w", encoding="utf-8") as fh:
+        json.dump({"transcription": segs, "transcriber": value, "language": lang}, fh, ensure_ascii=False)
+    q.put(f"{label_of(value)} 완료: {time.time() - t0:.0f}초(모델 적재 {raw.get('load_sec')}초), "
+          f"{len(raw.get('text') or '')}자")
+    log.info("cohere transcribe ok: %s %s lang=%s %.0fs chars=%d", value, os.path.basename(audio_path), lang,
+             time.time() - t0, len(raw.get("text") or ""))
+    return 0, "", info
