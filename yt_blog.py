@@ -196,8 +196,9 @@ def _blog_thumb_bytes(yt_id: str) -> bytes | None:
         return None
 
 
-def _insert_blog_thumbnail(body_html: str, yt_id: str, video_url: str = "") -> str:
-    """본문 맨 위(원제 줄 뒤, 없으면 감싸개 맨 앞)에 R2에 올린 영상 썸네일을 넣는다. 실패하면 그대로."""
+def _insert_blog_thumbnail(body_html: str, yt_id: str, video_url: str = "", alt: str = "") -> str:
+    """본문 맨 위(원제 줄 뒤, 없으면 감싸개 맨 앞)에 R2에 올린 영상 썸네일을 넣는다. 실패하면 그대로.
+    alt는 글 제목(2026-12-13, 블로거 게시 서비스 의견 '모든 <img>에 제목 기반 alt' — 그 전엔 빈 값)."""
     if not yt_id or 'data-ys-thumb="1"' in body_html:
         return body_html
     try:
@@ -213,7 +214,8 @@ def _insert_blog_thumbnail(body_html: str, yt_id: str, video_url: str = "") -> s
     except Exception as e:  # noqa: BLE001 — 썸네일 실패가 발행을 막지 않는다
         log.info("blog thumbnail skipped %s: %s", yt_id, e)
         return body_html
-    img = f'<img src="{_htmlmod.escape(url, quote=True)}" alt="" style="{_BLOG_THUMB_CSS}">'
+    img = (f'<img src="{_htmlmod.escape(url, quote=True)}" alt="{_htmlmod.escape((alt or "").strip()[:200], quote=True)}"'
+           f' style="{_BLOG_THUMB_CSS}">')
     if video_url:
         img = f'<a href="{_htmlmod.escape(video_url, quote=True)}" target="_blank" rel="noopener">{img}</a>'
     # 썸네일과 첫 소제목 사이 여백(2026-11-07 사용자 지시). 블로그 테마가 `.post-body div`의 margin을

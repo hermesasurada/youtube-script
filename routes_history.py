@@ -265,7 +265,7 @@ def history_publish_blog():
     if not bl.configured():
         return yt_core._json({"status": "error", "code": "not_configured",
                       "message": "블로그 연동 미설정 — 서버에서 hermes-blogger auth 실행 필요"})
-    html = yt_blog._insert_blog_thumbnail(html, item.get("yt_id") or "", item.get("webpage_url") or "")
+    html = yt_blog._insert_blog_thumbnail(html, item.get("yt_id") or "", item.get("webpage_url") or "", alt=title)
     uploader = (item.get("uploader") or "").strip()
     labels = [uploader] if uploader and uploader != "—" else []
     post_id = str(item.get("blog_post_id") or "")
@@ -275,7 +275,8 @@ def history_publish_blog():
             res = bl.update_post(post_id, title=title, content=html,
                                  labels=yt_blog._blog_labels_for_update(bl, post_id))
         else:
-            res = bl.publish(title, html, yt_blog._with_blog_tag(labels))
+            # 한글만 있는 번역 제목은 blog-post_N.html이 된다 — 영문 원제로 주소를 만든다(hermes_blogger, 2026-12-13)
+            res = bl.publish(title, html, yt_blog._with_blog_tag(labels), slug_title=item.get("title"))
     except bl.BloggerError as e:
         log.warning("blog %s failed item=%s: %s",
                     "update" if updating else "publish", item["item_id"], e)

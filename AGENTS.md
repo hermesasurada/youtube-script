@@ -247,6 +247,8 @@ YouTube 영상을 전사(whisper.cpp)하고 한국어로 요약·캡처해 서�
 
 ## 블로그 발행
 
+- **주소·alt**(2026-12-13, 블로거 게시 서비스 의견): 새 발행은 `slug_title=원제`를 넘겨, 번역 제목에 로마자 낱말이 없으면 원제로 먼저 올려 주소를 만든 뒤 제목을 고친다(`hermes_blogger.publish` — 그 전엔 yt 319건 중 26건이 `blog-post_N.html`). 썸네일 `<img>`의 alt는 글 제목이다. 본문에 `<h1>`을 넣지 않는다(`mdToBloggerHtml`이 뺀다, 실측 0건). **이미 발행한 글을 한꺼번에 API로 고치지 않는다** — sitemap `lastmod`가 한날로 몰린다(2026-11-20 '뉴스' 태그 소급 때 1,537건이 같은 날로 몰렸다). 옛 글의 빈 alt·주소는 그대로 둔다.
+
 - **발행 메뉴**(`YS.openBlogMenu`): 발행된 요약의 버튼은 `발행됨`이다. 머리 한 줄 `MM.DD HH:MM 게시`, 항목은 '블로그에서 보기', '지금 내용으로 수정'(꼬리표 `MM.DD HH:MM 변경`·`형식 변경`, 바뀐 것이 없으면 비활성), '삭제'(빨간 글씨).
 - **수정 활성 조건**(`yt_blog._blog_state`): 발행 이후 내용이 바뀌었거나(요약 파일 mtime·`summary_notes.updated_at`) 발행 당시 렌더 버전(`items.blog_render_ver`)이 현재 `BLOG_RENDER_VERSION`과 다를 때. 발행시각 기록이 없는 옛 글은 수정 가능으로 본다.
 - **태그 `유튜브` 필수**(2026-11-20 사용자 지시): 새 발행은 채널명 태그 앞에 `유튜브`를 붙이고(`yt_blog._with_blog_tag`), 수정 때는 기존 태그에 없을 때만 붙인다(`_blog_labels_for_update`, 태그를 못 읽어도 본문 수정은 진행). wm은 `뉴스`.

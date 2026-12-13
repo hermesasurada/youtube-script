@@ -241,7 +241,7 @@ def test_publish_endpoint_updates_existing_post_only_in_update_mode(tmp_path, mo
             return True
 
         @staticmethod
-        def publish(title, html, labels):
+        def publish(title, html, labels, **kwargs):
             calls.append(("publish", title))
             return {"url": "https://blog.example/new", "id": "99"}
 
