@@ -2320,7 +2320,7 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
      캡처는 따로 고르지 않는다 — 그 영상을 요약한 모델이 맡는다(서버 app._capture_order).
      제목 번역: 모델+추론 한 칸(2026-09-29 사용자 지시). 실패한 묶음은 요약 슬롯 순번으로 넘어간다.
      인명 확인: 판별·검색(웹) 두 칸(2026-10-08 사용자 지시). Claude·GPT만, 빈 값 = 모듈 기본값.
-     전사: 우선순위 슬롯 1~3칸(2026-12-11 사용자 지시) — whisper·Gemini 무료·유료. 1번이 먼저, 실패하면 다음 칸.
+     전사: 우선순위 슬롯 1~5칸(2026-12-11 사용자 지시, 12-13 3→5칸) — 카탈로그 전사 목록(whisper·Gemini 무료·유료·Cohere). 1번이 먼저, 실패하면 다음 칸.
      60분 이상 영상은 Gemini 무료 칸을 건너뛴다(서버 yt_asr.plan). */
   const _mm = {
     slots: [], nextIndex: 0, limits: { min: 1, max: 5 },
@@ -2330,7 +2330,7 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
     // 인명 확인 — 빈 문자열 = 기본값(name_resolver.default_choice, 예: Haiku 5.5)
     name: { detect: { model: '', effort: '' }, lookup: { model: '', effort: '' } },
     nameOptions: [], nameDefault: { model: '', effort: 'default', label: 'Haiku 5.5' },
-    tr: { slots: [], options: [], limits: { min: 1, max: 3 }, freeMaxMin: 60 },
+    tr: { slots: [], options: [], limits: { min: 1, max: 5 }, freeMaxMin: 60 },
     root: null, onSaved: null,
   };
 

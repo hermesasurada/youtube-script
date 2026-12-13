@@ -32,7 +32,7 @@ log = logging.getLogger("yt-script")
 
 WHISPER_VALUE = "local/macmini/whisper-large-v3"
 DEFAULT_SLOTS = [WHISPER_VALUE]          # 설정 전 동작 = 지금까지와 같은 whisper 단독
-MIN_SLOTS, MAX_SLOTS = 1, 3
+MIN_SLOTS, MAX_SLOTS = 1, 5             # 2026-12-13 사용자 지시 '슬롯 한도를 5개로' (이전 3)
 FREE_MAX_SEC = int(os.environ.get("GEMINI_FREE_MAX_SEC", "3600"))   # 이 길이 이상은 무료 칸을 건너뛴다
 
 INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
@@ -233,7 +233,7 @@ def normalize(value, existing=()) -> list[str]:
 
 
 def is_valid(value, existing=()) -> bool:
-    """설정 저장 검증 — 1~3칸, 실행기가 있는 값, 카탈로그에서 켜져 있거나 이미 저장돼 있던 값."""
+    """설정 저장 검증 — 1~MAX_SLOTS칸, 실행기가 있는 값, 카탈로그에서 켜져 있거나 이미 저장돼 있던 값."""
     if not isinstance(value, list) or not (MIN_SLOTS <= len(value) <= MAX_SLOTS):
         return False
     if len({str(v) for v in value}) != len(value):

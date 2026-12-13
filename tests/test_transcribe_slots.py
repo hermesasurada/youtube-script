@@ -1,6 +1,6 @@
 """전사 슬롯 — 2026-12-11 사용자 지시.
 
-설정창에서 whisper·Gemini 무료·유료를 우선순위로 고르고(1~3칸), 60분 이상 영상은 Gemini 무료를 건너뛴다.
+설정창에서 whisper·Gemini 무료·유료·Cohere를 우선순위로 고르고(1~5칸), 60분 이상 영상은 Gemini 무료를 건너뛴다.
 Gemini 결과는 whisper JSON 모양으로 써서 뒤 단계(시각 마커·말 없는 영상·붕괴 판정)가 그대로 탄다.
 """
 import json
@@ -34,10 +34,14 @@ def test_plan_skips_free_from_60_minutes():
 
 def test_normalize_and_validate():
     assert yt_asr.normalize([]) == [WHISPER]
-    assert yt_asr.normalize([FREE, FREE, PAID, WHISPER, "x"]) == [FREE, PAID, WHISPER]
+    assert yt_asr.normalize([FREE, FREE, PAID, WHISPER, "x"]) == [FREE, PAID, WHISPER, "x"]
+    assert yt_asr.normalize(["a", "b", "c", "d", "e", "f"]) == ["a", "b", "c", "d", "e"]   # 최대 5칸
     assert yt_asr.is_valid([FREE, WHISPER])
     assert not yt_asr.is_valid([])                       # 최소 1칸
-    assert not yt_asr.is_valid([FREE, PAID, WHISPER, FREE])   # 최대 3칸
+    assert not yt_asr.is_valid([FREE, PAID, WHISPER, FREE])   # 중복
+    assert yt_asr.is_valid([FREE, PAID, WHISPER, "local/macmini/cohere-transcribe-2.0"],
+                           existing=["local/macmini/cohere-transcribe-2.0"])   # 4칸
+    assert not yt_asr.is_valid([FREE, PAID, WHISPER, "local/macmini/cohere-transcribe-2.0", "a/b/c", "d/e/f"])  # 최대 5칸
     assert not yt_asr.is_valid([FREE, FREE])             # 중복
     assert not yt_asr.is_valid(["local/macmini/qwen3.8-27b"])   # 전사 실행기 없음
     # 목록에서 빠진 값도 이미 저장돼 있던 것이면 받는다
