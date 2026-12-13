@@ -1,4 +1,4 @@
-"""라우트: 요약(/summarize, /summary/*, /prompt*, /terms/excluded, /people/excluded).
+"""라우트: 요약(/summarize, /summary/*, /prompt*, /terms/excluded, /people/excluded, /people/korean).
 
 2026-11-16 리팩토링 2단계에서 app.py에서 옮겨 왔다(동작 변경 없음).
 """
@@ -122,6 +122,18 @@ def people_excluded():
     except (TypeError, ValueError):
         return yt_core._json({"ok": False, "error": "person_id 필요"}, 400)
     ok = bool(name_fix.name_resolver) and name_fix.name_resolver.set_excluded(pid, bool(data.get("excluded", True)))
+    return yt_core._json({"ok": ok})
+
+
+@app.route("/people/korean", methods=["POST"])
+def people_korean():
+    """인명을 화면·블로그에서 한글 표기로 보기/되돌리기 {person_id, on}. yt·td 공용(요약 원문은 그대로)."""
+    data = request.get_json(force=True) or {}
+    try:
+        pid = int(data.get("person_id"))
+    except (TypeError, ValueError):
+        return yt_core._json({"ok": False, "error": "person_id 필요"}, 400)
+    ok = bool(name_fix.name_resolver) and name_fix.name_resolver.set_prefer_korean(pid, bool(data.get("on", True)))
     return yt_core._json({"ok": ok})
 
 

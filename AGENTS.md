@@ -174,6 +174,7 @@ YouTube 영상을 전사(whisper.cpp)하고 한국어로 요약·캡처해 서�
 - **화면 소개**(`YS.decoratePeople`, `/summary/content`의 `people`): 한 글에서 같은 인물은 첫 등장 한 번만 점선 밑줄, 누르면 그 낱말 곁에 어두운 소개 창.
 - 소개 링크가 본문 첫 등장에 붙도록 다음은 건너뛴다: h1, 메타정보 표(`data-person-skip`), 제목 머리 영역(`.sum-head-sticky`·`.sum-title-orig`·`.ys-meta`), 한눈 요약, 소제목 h2~h6(`_PERSON_SKIP`, 화면·블로그 공통).
 - 창의 '인명 소개 제외'는 그 인물을 yt·td 소개에서 모두 뺀다(`POST /people/excluded`, `persons.excluded`, 되돌리기 가능 — 철자 교정은 그대로).
+- **한글로 보기**(2026-12-13 사용자 지시 '외국인이지만 내가 원하는 건 한글명으로'): 소개 창의 '한글로 보기/원문 표기로'(`POST /people/korean`, `persons.prefer_korean`, yt·td 공통)를 켜면 그 인물의 로마자 표기를 서버가 준 `display` 지도대로 한글로 바꿔 그린다(`_koreanizePeople` — 화면은 원래 표기를 담은 `.ko-name`으로 감싸 끄면 바로 되돌리고, 블로그 발행은 글자만 바꾼다). 본문·소제목·한눈 요약은 바꾸고 제목 머리·메타정보 표·코드는 그대로다. 요약 원문 파일과 이름 교정은 바뀌지 않는다. 이미 발행한 블로그 글은 '블로그 수정'을 누른 글만 바뀐다.
 
 ## 전사
 

@@ -1656,6 +1656,90 @@
     + '.sum-head-sticky, .sum-title-orig, .ys-meta, .ys-tldr, [data-person-skip]';
   // 표기(forms)를 본문 텍스트에서 찾아 **글 전체에서 첫 등장 한 번만** makeSpan(표기, 목록 순번)으로 감싼다.
   // 화면(decoratePeople)과 블로그 내보내기(_bloggerPeople)가 같은 규칙을 쓴다. seen = 이미 표시한 순번.
+  // '## 2. 한눈 요약' 섹션(카드로 안 바뀐 경우)과 '## 1. 메타정보' 바로 뒤 표(제목·업로더 칸)에 건너뛰기 표시를 단다.
+  // 메타정보 표는 한글 표기 바꾸기(_koreanizePeople)도 건너뛴다(data-meta-skip — 제목은 인명 대상이 아니다).
+  function _markPersonSkip(root) {
+    root.querySelectorAll('h2, h3').forEach(h => {
+      if (!/한눈\s*요약|TL;?DR/i.test(h.textContent || '')) return;
+      for (let el = h.nextElementSibling; el && !/^H[1-6]$/.test(el.tagName); el = el.nextElementSibling) {
+        el.dataset.personSkip = '1';
+      }
+    });
+    root.querySelectorAll('h2, h3').forEach(h => {
+      if (!/메타\s*정보/.test(h.textContent || '')) return;
+      let el = h.nextElementSibling;
+      while (el && !/^H[1-6]$/.test(el.tagName)) {
+        if (el.matches('table') || el.querySelector('table')) { el.dataset.personSkip = '1'; el.dataset.metaSkip = '1'; break; }
+        el = el.nextElementSibling;
+      }
+    });
+  }
+  /* 한글 표기를 고른 인물(2026-12-13 사용자 지시 '외국인이지만 내가 원하는 건 한글명으로', persons.prefer_korean, yt·td 공통) —
+     서버가 준 display {본문 로마자 표기: 한글 표기}로 그려진 글자만 바꾼다(요약 원문·이름 교정은 그대로). 한눈 요약·소제목도
+     바꾸고, 제목 머리·메타정보 표·코드는 두지 않는다. 화면(keep=true)은 원래 표기를 담은 .ko-name으로 감싸 되돌릴 수 있게 하고,
+     블로그(keep=false)는 글자만 바꾼다. 바꾼 한글 표기를 forms에 더해 소개 밑줄이 그대로 붙는다. 바꾼 개수를 돌려준다. */
+  const _KO_SKIP = 'h1, code, pre, .ko-name, .sum-head-sticky, .sum-title-orig, .ys-meta, [data-meta-skip]';
+  function _koreanizePeople(root, people, keep) {
+    const pairs = [];
+    (people || []).forEach(p => {
+      if (!p || !p.prefer_korean) return;
+      Object.entries(p.display || {}).forEach(([f, ko]) => { if (f && ko) pairs.push({ f, ko, p }); });
+    });
+    if (!pairs.length) return 0;
+    _markPersonSkip(root);
+    pairs.sort((a, b) => b.f.length - a.f.length);
+    const esc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp('(' + pairs.map(x => esc(x.f)).join('|') + ')', 'g');
+    const byForm = new Map(pairs.map(x => [x.f, x]));
+    let n = 0;
+    const walk = (node) => {
+      if (node.nodeType === 1) {
+        if (node.matches && node.matches(_KO_SKIP)) return;
+        Array.from(node.childNodes).forEach(walk);
+        return;
+      }
+      if (node.nodeType === 11) { Array.from(node.childNodes).forEach(walk); return; }
+      if (node.nodeType !== 3 || !node.nodeValue) return;
+      const text = node.nodeValue;
+      re.lastIndex = 0;
+      let m, last = 0, out = null;
+      while ((m = re.exec(text))) {
+        const prev = text[m.index - 1] || ' ', next = text[m.index + m[0].length] || ' ';
+        if (/[가-힣A-Za-z]/.test(prev) || /[A-Za-z]/.test(next)) continue;   // 낱말 안은 건너뜀
+        const x = byForm.get(m[0]);
+        out = out || [];
+        out.push(text.slice(last, m.index));
+        if (keep) {
+          const span = document.createElement('span');
+          span.className = 'ko-name';
+          span.dataset.pid = String(x.p.id);
+          span.dataset.orig = m[0];
+          span.textContent = x.ko;
+          out.push(span);
+        } else out.push(x.ko);
+        last = m.index + m[0].length;
+        n++;
+      }
+      if (out) {
+        out.push(text.slice(last));
+        const frag = document.createDocumentFragment();
+        out.forEach(v => frag.appendChild(typeof v === 'string' ? document.createTextNode(v) : v));
+        node.parentNode.replaceChild(frag, node);
+      }
+    };
+    walk(root);
+    pairs.forEach(({ p, ko }) => { if (!(p.forms || []).includes(ko)) p.forms = [...(p.forms || []), ko]; });
+    return n;
+  }
+  function _unkoreanizePerson(pid) {
+    document.querySelectorAll(`.ko-name[data-pid="${pid}"]`).forEach(el => {
+      const pn = el.querySelector('.person-name');
+      if (pn) pn.textContent = el.dataset.orig; else el.textContent = el.dataset.orig;
+      const parent = el.parentNode;
+      el.replaceWith(...el.childNodes);
+      parent.normalize();
+    });
+  }
   function _wrapPeopleNames(root, list, seen, makeSpan) {
     const live = list.map((p, i) => ({ p, i })).filter(x => !x.p.excluded);
     const forms = [];
@@ -1665,20 +1749,7 @@
     const esc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const re = new RegExp('(' + forms.map(x => esc(x.f)).join('|') + ')', 'g');
     const byForm = new Map(forms.map(x => [x.f, x.i]));
-    root.querySelectorAll('h2, h3').forEach(h => {          // '## 2. 한눈 요약' 섹션 전체(카드로 안 바뀐 경우)
-      if (!/한눈\s*요약|TL;?DR/i.test(h.textContent || '')) return;
-      for (let el = h.nextElementSibling; el && !/^H[1-6]$/.test(el.tagName); el = el.nextElementSibling) {
-        el.dataset.personSkip = '1';
-      }
-    });
-    root.querySelectorAll('h2, h3').forEach(h => {          // '## 1. 메타정보' 바로 뒤 표(제목·업로더 칸)
-      if (!/메타\s*정보/.test(h.textContent || '')) return;
-      let el = h.nextElementSibling;
-      while (el && !/^H[1-6]$/.test(el.tagName)) {
-        if (el.matches('table') || el.querySelector('table')) { el.dataset.personSkip = '1'; break; }
-        el = el.nextElementSibling;
-      }
-    });
+    _markPersonSkip(root);
     const walk = (node) => {
       if (node.nodeType === 1) {
         if (node.matches && node.matches(_PERSON_SKIP)) return;
@@ -1710,7 +1781,11 @@
   }
   function decoratePeople(root, people) {
     if (!root) return;
-    const list = (people || _people || []).filter(p => p && p.bio && (p.forms || []).length);   // 렌더 직후엔 방금 받은 목록
+    const all = people || _people || [];   // 렌더 직후엔 방금 받은 목록(같은 root를 다른 요약에 다시 쓰므로 root 값을 쓰지 않는다)
+    root._allPeople = all;
+    _peopleRoots.add(root);
+    _koreanizePeople(root, all, true);
+    const list = all.filter(p => p && p.bio && (p.forms || []).length);
     root._people = list;
     if (!list.some(p => !p.excluded)) return;
     const seen = new Set(root.querySelectorAll('.person-name').length
@@ -1723,7 +1798,6 @@
       span.textContent = form;
       return span;
     });
-    _peopleRoots.add(root);
     if (!root._personClick) {
       root._personClick = true;
       root.addEventListener('click', (e) => {
@@ -1747,6 +1821,22 @@
       const r = await fetch('/people/excluded', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ person_id: p.id, excluded }),
+      });
+      return (await r.json()).ok;
+    } catch (e) { return false; }
+  }
+  // 소개 창의 '한글로 보기' 단추 — 원문 철자와 한글 표기가 모두 있는 외국인만(yt·td 공통, persons.prefer_korean)
+  function _koButtonHtml(p) {
+    if (!p.english || !p.korean || !Object.keys(p.display || {}).length) return '';
+    return p.prefer_korean
+      ? `<button type="button" class="pt-kobtn" title="이 인물을 원문 철자(${attrEscape(p.english)})로 되돌립니다(yt·td 공통)">원문 표기로</button>`
+      : `<button type="button" class="pt-kobtn" title="이 인물을 화면·블로그에서 '${attrEscape(p.korean)}'로 보입니다(yt·td 공통, 요약 원문은 그대로)">한글로 보기</button>`;
+  }
+  async function _setPersonKorean(p, on) {
+    try {
+      const r = await fetch('/people/korean', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ person_id: p.id, on }),
       });
       return (await r.json()).ok;
     } catch (e) { return false; }
@@ -1784,7 +1874,21 @@
     const src = (p.source && /^https?:\/\//.test(p.source)) ? `<a class="pt-src" href="${attrEscape(p.source)}" target="_blank" rel="noopener">출처</a>` : '';
     const when = /^\d{4}-\d{2}$/.test(p.checked || '') ? `<span class="pt-date">${p.checked.replace('-', '.')} 확인</span>` : '';
     t.innerHTML = `<div class="pt-name">${name}</div><div class="pt-bio">${escapeHtml(p.bio || '')}</div>`
-      + `<div class="pt-foot">${src}${when}<button type="button" class="pt-ex" title="이 인물을 인명 소개에서 뺍니다(yt·td 공통)">✕ 인명 소개 제외</button></div>`;
+      + `<div class="pt-foot">${src}${when}${_koButtonHtml(p)}<button type="button" class="pt-ex" title="이 인물을 인명 소개에서 뺍니다(yt·td 공통)">✕ 인명 소개 제외</button></div>`;
+    const kb = t.querySelector('.pt-kobtn');
+    if (kb) kb.onclick = async (e) => {
+      e.stopPropagation();
+      const on = !p.prefer_korean;
+      if (!(await _setPersonKorean(p, on))) return;
+      _peopleRoots.forEach(r => {
+        if (!r.isConnected) return;
+        (r._allPeople || []).forEach(x => { if (x.id === p.id) x.prefer_korean = on; });
+        if (on) decoratePeople(r, r._allPeople);
+      });
+      p.prefer_korean = on;
+      if (!on) _unkoreanizePerson(p.id);
+      t.classList.remove('show');
+    };
     t.querySelector('.pt-ex').onclick = async (e) => {
       e.stopPropagation();
       if (!(await _setPersonExcluded(p, true))) return;
@@ -1795,7 +1899,7 @@
         ev.stopPropagation();
         if (!(await _setPersonExcluded(p, false))) return;
         p.excluded = false;
-        _peopleRoots.forEach(r => { if (r.isConnected && r._people) decoratePeople(r, r._people); });
+        _peopleRoots.forEach(r => { if (r.isConnected && r._allPeople) decoratePeople(r, r._allPeople); });
         t.classList.remove('show');
       };
     };
@@ -1829,6 +1933,7 @@
   const _BLOG_PERSON_STYLE = 'border-bottom:1px dotted #8a8f98;cursor:pointer;';
   // root에 인명 span을 넣고, 하나라도 넣었으면 true. people은 /summary/content의 people.
   function _bloggerPeople(root, people) {
+    _koreanizePeople(root, people, false);                    // 한글 표기를 고른 인물은 블로그에도 한글로
     const list = (people || []).filter(p => p && p.bio && (p.forms || []).length);
     if (!list.some(p => !p.excluded)) return false;
     let n = 0;
@@ -2796,8 +2901,9 @@ a.ys-chip-link:hover{filter:brightness(1.12);text-decoration:none;}
 #ys-person-toast .pt-foot{display:flex;align-items:center;gap:.5rem;margin-top:.4rem;font-size:10.5px;}
 #ys-person-toast .pt-src{color:#8ab4f8;text-decoration:none;}
 #ys-person-toast .pt-date{color:#7f868f;}
-#ys-person-toast .pt-ex,#ys-person-toast .pt-undo{margin-left:auto;background:transparent;border:1px solid #444b55;color:#b8bec6;border-radius:6px;padding:.05rem .45rem;font-size:10.5px;cursor:pointer;}
-#ys-person-toast .pt-ex:hover,#ys-person-toast .pt-undo:hover{border-color:#6b7380;color:#fff;}
+#ys-person-toast .pt-ex,#ys-person-toast .pt-undo,#ys-person-toast .pt-kobtn{margin-left:auto;background:transparent;border:1px solid #444b55;color:#b8bec6;border-radius:6px;padding:.05rem .45rem;font-size:10.5px;cursor:pointer;}
+#ys-person-toast .pt-ex:hover,#ys-person-toast .pt-undo:hover,#ys-person-toast .pt-kobtn:hover{border-color:#6b7380;color:#fff;}
+#ys-person-toast .pt-kobtn+.pt-ex{margin-left:0;}
 #ys-person-toast .pt-done{color:#9aa0a6;}
 /* 용어 툴팁(요약 팝업 화면 전용, 2026-12-07 — td term-tips와 같은 모양·인명과 같은 회색 점선 밑줄) */
 .term-tip{cursor:pointer;text-decoration:underline dotted;text-decoration-color:var(--muted,#999);text-underline-offset:3px;}

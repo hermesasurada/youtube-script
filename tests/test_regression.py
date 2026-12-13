@@ -3052,3 +3052,22 @@ def test_ordered_summary_rejects_meta_reply_without_title(monkeypatch):
     bodies = [json.loads(chunk[6:].strip()) for chunk in output if chunk.startswith("data: ") and chunk[6:].strip()]
     assert any("Grok 성공" in body for body in bodies)
     assert output[-1].startswith("event: done")
+
+
+def test_people_korean_route(monkeypatch):
+    """인명 한글로 보기(2026-12-13): 소개 창 단추 → 공용 name_resolver.set_prefer_korean, 원격(폰)에서도 허용."""
+    import name_fix
+    import yt_web
+    calls = []
+
+    class Fake:
+        @staticmethod
+        def set_prefer_korean(pid, on):
+            calls.append((pid, on))
+            return True
+    monkeypatch.setattr(name_fix, "name_resolver", Fake)
+    client = app.app.test_client()
+    assert client.post("/people/korean", json={"person_id": 5, "on": True}).get_json() == {"ok": True}
+    assert client.post("/people/korean", json={}).status_code == 400
+    assert calls == [(5, True)]
+    assert "/people/korean" in yt_web._REMOTE_DATA_ALLOWED
