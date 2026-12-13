@@ -68,6 +68,27 @@ def test_state_and_prune(monkeypatch, tmp_path):
     assert states == {"A": "", "OF_B": "pending"}
 
 
+def test_hides_transcribed_and_follows_channel_min_duration(monkeypatch, tmp_path):
+    _, off = _setup(monkeypatch, tmp_path)
+    db._conn().execute("DELETE FROM items WHERE yt_id LIKE 'OF_%'")
+    now = datetime.now(timezone.utc).isoformat()
+    db.off_feed_upsert(OFF, [
+        {"yt_id": "OF_DONE", "title": "전사됨", "published": now, "duration": 3000},
+        {"yt_id": "OF_SHORT", "title": "2분", "published": now, "duration": 120},
+        {"yt_id": "OF_EDGE", "title": "딱 3분", "published": now, "duration": 180},
+        {"yt_id": "OF_LONG", "title": "10분", "published": now, "duration": 600},
+        {"yt_id": "OF_NODUR", "title": "길이 모름", "published": now},
+    ])
+    db._conn().execute("INSERT INTO items(md_path, date, stem, yt_id, mtime_md, indexed_at) VALUES ('x/OF_DONE.md', '2026-12-13', 's', 'OF_DONE', 0, 0)")
+    ids = lambda: {r["yt_id"] for r in db.off_feed_list()}  # noqa: E731
+    assert ids() == {"OF_LONG", "OF_NODUR"}            # 전사됨·기본 하한(180초) 이하 제외
+    db.set_channel_min_duration(off, 900)
+    assert ids() == {"OF_NODUR"}                        # 채널 하한을 따른다
+    db.set_channel_min_duration(off, 0)
+    assert ids() == {"OF_SHORT", "OF_EDGE", "OF_LONG", "OF_NODUR"}   # 0이면 면제
+    db._conn().execute("DELETE FROM items WHERE yt_id LIKE 'OF_%'")
+
+
 def test_route_lists_items_and_off_channels(monkeypatch, tmp_path):
     _setup(monkeypatch, tmp_path)
     db.off_feed_upsert(OFF, [{"yt_id": "A", "title": "a", "published": datetime.now(timezone.utc).isoformat()}])
