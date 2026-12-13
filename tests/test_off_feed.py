@@ -78,10 +78,11 @@ def test_hides_transcribed_and_follows_channel_min_duration(monkeypatch, tmp_pat
         {"yt_id": "OF_EDGE", "title": "딱 3분", "published": now, "duration": 180},
         {"yt_id": "OF_LONG", "title": "10분", "published": now, "duration": 600},
         {"yt_id": "OF_NODUR", "title": "길이 모름", "published": now},
+        {"yt_id": "OF_AD", "title": "신제품 리뷰 [AD]", "published": now, "duration": 900},
     ])
     db._conn().execute("INSERT INTO items(md_path, date, stem, yt_id, mtime_md, indexed_at) VALUES ('x/OF_DONE.md', '2026-12-13', 's', 'OF_DONE', 0, 0)")
     ids = lambda: {r["yt_id"] for r in db.off_feed_list()}  # noqa: E731
-    assert ids() == {"OF_LONG", "OF_NODUR"}            # 전사됨·기본 하한(180초) 이하 제외
+    assert ids() == {"OF_LONG", "OF_NODUR"}            # 전사됨·기본 하한(180초) 이하·광고 제외
     db.set_channel_min_duration(off, 900)
     assert ids() == {"OF_NODUR"}                        # 채널 하한을 따른다
     db.set_channel_min_duration(off, 0)

@@ -330,10 +330,12 @@ def off_feed_prune(days: int = OFF_FEED_DAYS) -> int:
 def off_feed_list() -> list[dict]:
     """최근 영상 메타(최신 게시순) + 채널명·지금 상태(큐 상태값 / '').
 
-    이미 전사된 영상과 채널 길이 하한(`min_duration`, 없으면 cm_base.MIN_DUR, 0이면 면제) 이하인 영상은
-    보이지 않는다(2026-12-13 사용자 지시 — 자동처리 필터와 같은 길이 기준). 길이를 모르는 영상은 남긴다.
+    이미 전사된 영상, 채널 길이 하한(`min_duration`, 없으면 cm_base.MIN_DUR, 0이면 면제) 이하인 영상,
+    제목에 광고 표기가 있는 영상(`cm_detect.is_ad_title`)은 보이지 않는다(2026-12-13 사용자 지시 — 자동처리 필터와
+    같은 기준). 길이를 모르는 영상은 남긴다.
     행은 지우지 않고 목록에서만 거른다 — 채널 길이 설정을 바꾸면 바로 반영된다."""
     import cm_base
+    from cm_detect import is_ad_title
     rows = db._conn().execute(
         """SELECT f.*, COALESCE(NULLIF(ch.title, ''), '@' || ch.handle, '') AS channel_name,
                   ch.handle AS channel_handle, COALESCE(ch.enabled, 0) AS channel_enabled,
@@ -347,7 +349,7 @@ def off_feed_list() -> list[dict]:
         d = dict(r)
         cmin = d.pop("channel_min_duration")
         cmin = cm_base.MIN_DUR if cmin is None else cmin
-        if cmin and d["duration"] and d["duration"] <= cmin:
+        if (cmin and d["duration"] and d["duration"] <= cmin) or is_ad_title(d["title"]):
             continue
         d["state"] = d["queue_status"] or ""
         out.append(d)
