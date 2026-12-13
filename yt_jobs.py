@@ -404,6 +404,10 @@ def _apply_video_info(job_id: str, info: dict, start_sec: int) -> tuple[str, str
     yt_core.jobs[job_id]["start_offset"]   = start_sec
     yt_core.jobs[job_id]["clip_duration"]  = clip
     yt_core.jobs[job_id]["meta"] = {k: yt_core._nfc(info[k]) for k in yt_core._META_KEYS if info.get(k) is not None}
+    # Gemini 전사 맞춤 단어장 재료(yt_asr.job_vocabulary) — md에는 남기지 않는다
+    yt_core.jobs[job_id]["asr_context"] = {
+        "description": yt_core._nfc(info.get("description") or ""),
+        "chapters": [yt_core._nfc(c.get("title") or "") for c in info.get("chapters") or [] if isinstance(c, dict)]}
     # 제작자가 선언한 언어(yt-dlp `language`, 예: ko / en-US). whisper 표본 감지가 음악
     # 인트로에 걸려 빗나갈 때 이걸 우선한다 — _choose_language 참조.
     yt_core.jobs[job_id]["declared_language"] = yt_transcribe._norm_lang(info.get("language"))

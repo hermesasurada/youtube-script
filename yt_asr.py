@@ -42,6 +42,146 @@ FREE_ENV = os.path.expanduser(os.environ.get("GEMINI_FREE_ENV", "~/.hermes/.env"
 _AUDIO_MIME = {".mp3": "audio/mp3", ".m4a": "audio/m4a", ".wav": "audio/wav", ".flac": "audio/flac",
                ".ogg": "audio/ogg", ".opus": "audio/opus", ".webm": "audio/webm", ".aac": "audio/aac"}
 
+# ── 영상별 맞춤 단어장(custom_vocabulary) ─────────────────────────────────
+# 2026-12-13 사용자 지시 "영상별 맞춤 단어장 넣어줘". 같은 날 하네스 시험(VERDICTS §7): 모든 영상에 같은 1,000개를
+# 넣으면 효과가 없고(SpaceX 22회 전부 '스페이스 엑스' 그대로), 그 영상에 나오는 이름 3개만 넣으면 SpaceX가 전부
+# 원문 표기, Solidigm이 정답 '솔리다임'으로 바뀌었다. 그래서 영상마다 제목·챕터·태그·설명에 실제로 나온 이름만,
+# 적게(VOCAB_MAX) 넣는다. 단어장은 입력 토큰에 잡히지 않는다(텍스트 1토큰) — 비용 없음.
+VOCAB_MAX = int(os.environ.get("GEMINI_VOCAB_MAX", "50"))
+COMPANY_REGISTRY = os.path.expanduser(os.environ.get("COMPANY_REGISTRY", "~/.hermes/vault-enrich/company_registry.json"))
+_CO_SUFFIX = re.compile(r",?\s+(?:Inc\.?|Incorporated|Corporation|Corp\.?|Co\.?|Ltd\.?|Limited|plc|PLC|N\.V\.|S\.A\.|"
+                        r"SE|AG|Holdings?|Group|Company)$")
+_LATIN_TERM = re.compile(r"[A-Za-z0-9][A-Za-z0-9 .&'+\-]{1,48}")
+_URL = re.compile(r"https?://\S+|www\.\S+|\S+@\S+")
+_LATIN_RUN = re.compile(r"(?<![A-Za-z0-9])[A-Za-z][A-Za-z0-9.&'+\-]*(?:\s+[A-Za-z][A-Za-z0-9.&'+\-]*){0,2}")
+_LATIN_TOKEN = re.compile(r"(?<![A-Za-z0-9])[A-Za-z0-9][A-Za-z0-9&+\-]*")
+_vocab_cache: dict = {}
+
+
+def _short_name(name: str) -> str:
+    for _ in range(3):
+        name = _CO_SUFFIX.sub("", name).strip()
+    return name
+
+
+def _vocab_entries() -> list[tuple[list[str], str]]:
+    """(찾을 표기들, 단어장에 넣을 원문 표기). 기업 등록부: 회사 이름·별칭·한글/혼합 칩 별칭 → 회사 원문 이름,
+    제품·브랜드 → 그 이름. 공용 용어집: 용어·풀네임·한글 표기 → 라틴 용어. 파일 mtime으로 캐시, 못 읽으면 그 출처만 뺀다."""
+    entries: list[tuple[list[str], str]] = []
+    try:
+        mt = os.path.getmtime(COMPANY_REGISTRY)
+        if _vocab_cache.get("reg_mtime") != mt:
+            reg = json.load(open(COMPANY_REGISTRY, encoding="utf-8"))
+            rows = []
+            for key, info in (reg.get("companies") or {}).items():
+                info = info if isinstance(info, dict) else {}
+                names = [key] + [str(a) for a in info.get("aliases") or []]
+                latin = [_short_name(f.strip()) for f in names if _LATIN_TERM.fullmatch(f.strip())]
+                # 칩 별칭은 소문자 정규형이라 라틴만인 것은 대소문자가 안 맞는다 — 한글이 섞인 것만 찾는 데 쓴다
+                chips = [str(c) for c in info.get("chip_aliases") or [] if re.search(r"[가-힣]", str(c))]
+                if latin:
+                    short = _short_name(key)
+                    rows.append((names + [short] + chips, short if _LATIN_TERM.fullmatch(short) else min(latin, key=len)))
+                for p in [str(x) for x in (info.get("products") or []) + (info.get("brands") or [])]:
+                    if _LATIN_TERM.fullmatch(p.strip()):
+                        rows.append(([p.strip()], p.strip()))
+            _vocab_cache.update(reg_mtime=mt, reg=rows)
+        entries += _vocab_cache.get("reg") or []
+    except Exception as e:  # noqa: BLE001 — 단어장은 덤이다. 전사를 막지 않는다
+        log.warning("vocab: registry unreadable: %s", e)
+    try:
+        import sqlite3
+        path = os.path.expanduser(os.environ.get("HERMES_TERM_GLOSSARY_DB", "~/.hermes/data/term_glossary.db"))
+        mt = os.path.getmtime(path)
+        if _vocab_cache.get("glo_mtime") != mt:
+            con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+            rows = []
+            try:
+                for term, full, korean, forms_json in con.execute(
+                        "SELECT term, full_name, korean, forms_json FROM terms"):
+                    term = (term or "").strip()
+                    if _LATIN_TERM.fullmatch(term):
+                        forms = [term, full or "", korean or ""] + [str(f) for f in json.loads(forms_json or "[]")]
+                        rows.append(([f for f in forms if f], term))
+            finally:
+                con.close()
+            _vocab_cache.update(glo_mtime=mt, glo=rows)
+        entries += _vocab_cache.get("glo") or []
+    except Exception as e:  # noqa: BLE001
+        if not isinstance(e, FileNotFoundError):
+            log.warning("vocab: glossary unreadable: %s", e)
+    return entries
+
+
+def _mentioned(form: str, text: str, low: str) -> bool:
+    """표기가 글에 낱말로 나오는가. 라틴은 적힌 대소문자 그대로(Target이 'target'에 걸리지 않게), 한글·혼합(스페이스X)은
+    대소문자 무시하고 앞뒤가 낱말 경계여야 한다(조사는 허용 — '애플'이 '애플리케이션'에 걸리지 않게)."""
+    form = form.strip()
+    if len(form) < 2 or (len(form) < 3 and not form.isupper()):
+        return False
+    if _LATIN_TERM.fullmatch(form):
+        return re.search(rf"(?<![A-Za-z0-9]){re.escape(form)}(?![A-Za-z0-9])", text) is not None
+    if not re.search(r"[가-힣]", form):
+        return False
+    return re.search(rf"(?<![가-힣A-Za-z0-9]){re.escape(form.lower())}"
+                     rf"(?:[은는이가을를의와과도로에]|에서|으로)?(?![가-힣A-Za-z0-9])", low) is not None
+
+
+def _title_names(line: str) -> list[str]:
+    """제목·챕터 한 줄의 라틴 이름. 한글 위주 줄은 섞인 라틴 덩어리(1~3낱말) 전부 — 한글 글에 영문으로 적힌 건 대개
+    이름이다. 영어 줄은 제목식 대문자와 구별이 안 되므로 SpaceX·xAI·IPO처럼 첫 글자 뒤에도 대문자가 있는 낱말만."""
+    hangul = len(re.findall(r"[가-힣]", line))
+    latin = len(re.findall(r"[A-Za-z]", line))
+    if hangul and hangul >= latin * 0.5:
+        return [m.group(0) for m in _LATIN_RUN.finditer(line)
+                if len(m.group(0)) >= 2 and not (m.group(0).islower() and len(m.group(0)) <= 3)]
+    return [t for t in (m.group(0) for m in _LATIN_TOKEN.finditer(line))
+            if len(t) >= 2 and any(c.isupper() for c in t[1:])]
+
+
+def vocabulary(title: str = "", chapters=(), tags=(), description: str = "", *, limit: int | None = None) -> list[str]:
+    """이 영상의 맞춤 단어장 — 제목·챕터의 라틴 이름을 먼저, 그다음 제목·챕터·태그·설명에 나온 등록부 회사·제품과
+    용어집 용어(원문 표기)를 넣는다. 중복은 대소문자 무시로 한 번, 최대 limit(VOCAB_MAX)개."""
+    limit = VOCAB_MAX if limit is None else limit
+    if limit <= 0:
+        return []
+    head = [_URL.sub(" ", str(x)) for x in [title or ""] + list(chapters or [])]
+    text = "\n".join(head + [str(t) for t in tags or []] + [_URL.sub(" ", description or "")]).replace("#", " ")
+    low = text.lower()
+    out: list[str] = []
+    seen: set[str] = set()
+
+    def add(term: str) -> None:
+        term = term.strip(" .,'-")
+        if term and term.lower() not in seen and len(out) < limit:
+            seen.add(term.lower())
+            out.append(term)
+
+    for line in head:
+        for name in _title_names(line):
+            add(name)
+    for forms, term in _vocab_entries():
+        if len(out) >= limit:
+            break
+        if term.lower() not in seen and any(_mentioned(f, text, low) for f in forms):
+            add(term)
+    return out
+
+
+def job_vocabulary(job_id: str) -> list[str]:
+    """잡에 실린 영상 정보(meta 제목·태그, asr_context 설명·챕터)로 만든 단어장. 실패하면 빈 목록."""
+    try:
+        import yt_core
+        job = yt_core.jobs.get(job_id) or {}
+        meta = job.get("meta") or {}
+        ctx = job.get("asr_context") or {}
+        return vocabulary(meta.get("title") or "", ctx.get("chapters") or [], meta.get("tags") or [],
+                          ctx.get("description") or "")
+    except Exception as e:  # noqa: BLE001
+        log.warning("vocab: build failed: %s", e)
+        return []
+
+
 # 세그먼트 나누기 — whisper 세그먼트와 비슷한 길이(문장 끝·긴 쉼·최대 길이에서 끊는다)
 _SEG_MAX_SEC = 15.0
 _SEG_GAP_SEC = 1.5
@@ -183,11 +323,12 @@ def _delete(name: str, key: str) -> None:
         pass
 
 
-def _interaction(audio_part: dict, key: str, model: str) -> dict:
-    body = {"model": model, "input": [audio_part],
-            # verbatim + 단어 시각: 시각 마커·캡처가 시각을 쓴다. 언어는 자동 감지(섞인 영상도 구간별로 받아 적는다).
-            "generation_config": {"transcription_config": {
-                "mode": {"type": "verbatim", "timestamp_granularities": ["word"]}}}}
+def _interaction(audio_part: dict, key: str, model: str, vocab: list[str] | None = None) -> dict:
+    # verbatim + 단어 시각: 시각 마커·캡처가 시각을 쓴다. 언어는 자동 감지(섞인 영상도 구간별로 받아 적는다).
+    cfg = {"mode": {"type": "verbatim", "timestamp_granularities": ["word"]}}
+    if vocab:
+        cfg["custom_vocabulary"] = list(vocab)
+    body = {"model": model, "input": [audio_part], "generation_config": {"transcription_config": cfg}}
     with _request(INTERACTIONS_URL, key=key, method="POST", body=json.dumps(body).encode(),
                   headers={"Content-Type": "application/json"}, timeout=REQUEST_TIMEOUT) as r:
         return json.load(r)
@@ -298,7 +439,8 @@ def _gemini_once(job_id: str, audio_path: str, value: str, *, title: str | None 
         where = FREE_ENV if target == "free" else "~/.hermes/gemini.env"
         return 1, f"Gemini {'무료' if target == 'free' else '유료'} 키 없음({where})"
     mime = _AUDIO_MIME.get(os.path.splitext(audio_path)[1].lower(), "audio/mp3")
-    meta = {"tier": target, "audio_sec": round(yt_core.get_file_duration(audio_path) or 0, 1)}
+    vocab = job_vocabulary(job_id)
+    meta = {"tier": target, "audio_sec": round(yt_core.get_file_duration(audio_path) or 0, 1), "vocab": len(vocab)}
     if target == "free":
         meta["cost_usd"] = 0.0
     with llm_gateway.llm_track("gemini", model, purpose="transcribe", title=title, backend="http",
@@ -314,7 +456,7 @@ def _gemini_once(job_id: str, audio_path: str, value: str, *, title: str | None 
                     part = {"type": "audio", "data": base64.b64encode(fh.read()).decode(), "mime_type": mime}
             q.put(f"{label_of(value)} 전사 요청 중…")
             t0 = time.time()
-            resp = _interaction(part, key, model)
+            resp = _interaction(part, key, model, vocab)
         except urllib.error.HTTPError as e:
             detail = e.read().decode("utf-8", errors="replace")[:300]
             reason = f"HTTP {e.code}" + (" (한도 초과)" if e.code == 429 else "") + f": {detail}"
@@ -341,6 +483,6 @@ def _gemini_once(job_id: str, audio_path: str, value: str, *, title: str | None 
             langs[w.get("language_code") or "?"] = langs.get(w.get("language_code") or "?", 0) + 1
         top = ", ".join(f"{k} {v}" for k, v in sorted(langs.items(), key=lambda kv: -kv[1])[:3])
         q.put(f"{label_of(value)} 완료: {time.time() - t0:.0f}초, 단어 {len(words)}개({top})")
-        log.info("gemini transcribe ok: %s %s %.0fs words=%d langs=%s", value,
-                 os.path.basename(audio_path), time.time() - t0, len(words), top)
+        log.info("gemini transcribe ok: %s %s %.0fs words=%d langs=%s vocab=%d", value,
+                 os.path.basename(audio_path), time.time() - t0, len(words), top, len(vocab))
         return 0, ""

@@ -172,3 +172,70 @@ def test_free_slot_retries_twice_30s_apart(monkeypatch):
     yt_asr.run_gemini("t-free", "/x.mp3", "gemini/free/gemini-transcribe-1")
     assert len(calls) == 1                                       # 키가 없으면 기다려도 소용없다
     yt_core.jobs.pop("t-free", None)
+
+
+# ── 영상별 맞춤 단어장(2026-12-13 사용자 지시) ──────────────────────────────
+def _vocab_sources(tmp_path, monkeypatch):
+    reg = {"companies": {
+        "SpaceX": {"aliases": ["스페이스X", "Starlink"], "chip_aliases": ["spacex", "스페이스엑스"], "products": ["Starship"]},
+        "Target": {"aliases": []},
+        "Apple Inc.": {"aliases": ["Apple", "애플"]},
+        "삼성전자": {"aliases": ["삼성"]},
+    }}
+    p = tmp_path / "reg.json"
+    p.write_text(json.dumps(reg, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(yt_asr, "COMPANY_REGISTRY", str(p))
+    g = tmp_path / "glossary.db"
+    con = sqlite3.connect(g)
+    con.execute("CREATE TABLE terms (term TEXT, full_name TEXT, korean TEXT, forms_json TEXT)")
+    con.execute("INSERT INTO terms VALUES ('CXL', 'Compute Express Link', '', '[]'), ('actuator', '', '액추에이터', '[]')")
+    con.commit(); con.close()
+    monkeypatch.setenv("HERMES_TERM_GLOSSARY_DB", str(g))
+    yt_asr._vocab_cache.clear()
+
+
+def test_vocabulary_picks_names_this_video_mentions(tmp_path, monkeypatch):
+    _vocab_sources(tmp_path, monkeypatch)
+    v = yt_asr.vocabulary("스페이스X는 왜 IPO를 서두르나", ["스타십 발사와 액추에이터"], [],
+                          "We target growth. 애플리케이션 이야기. https://Apple.com/x CXL 메모리")
+    assert v[:1] == ["IPO"]                       # 한글 제목에 섞인 라틴 이름이 먼저
+    assert "SpaceX" in v                          # 한글 별칭(스페이스X는)으로 찾아 원문 표기
+    assert "CXL" in v and "actuator" in v         # 용어집: 약어, 한글 표기로 찾은 라틴 용어
+    assert "Target" not in v                      # 'target'은 소문자 일반어 — 대소문자가 맞아야 한다
+    assert "Apple" not in v                       # '애플리케이션'·URL 안의 Apple은 언급이 아니다
+    assert "Starship" not in v                    # 제품명은 라틴 표기로 나와야 찾는다(스타십은 별칭 아님)
+    assert "삼성전자" not in v                     # 원문 표기가 한글뿐인 회사는 넣지 않는다
+
+
+def test_vocabulary_english_title_case_is_not_a_name(tmp_path, monkeypatch):
+    _vocab_sources(tmp_path, monkeypatch)
+    v = yt_asr.vocabulary("Why Copper Miners Are Turning to Microbes", ["The Lab", "How OpenAI Works"], [], "")
+    assert v == ["OpenAI"]
+    assert len(yt_asr.vocabulary("A B", [], [], " ".join(f"스페이스X {i}" for i in range(5)), limit=0)) == 0
+
+
+def test_vocabulary_missing_sources_never_break(tmp_path, monkeypatch):
+    monkeypatch.setattr(yt_asr, "COMPANY_REGISTRY", str(tmp_path / "none.json"))
+    monkeypatch.setenv("HERMES_TERM_GLOSSARY_DB", str(tmp_path / "none.db"))
+    yt_asr._vocab_cache.clear()
+    assert yt_asr.vocabulary("SpaceX 이야기", [], [], "") == ["SpaceX"]
+    assert yt_asr.job_vocabulary("no-such-job") == []
+
+
+def test_interaction_sends_vocabulary_only_when_present(monkeypatch):
+    sent = []
+
+    class _Resp:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): return b"{}"
+
+    def fake_request(url, *, key, method="GET", body=None, headers=None, timeout=60):
+        sent.append(json.loads(body))
+        return _Resp()
+    monkeypatch.setattr(yt_asr, "_request", fake_request)
+    yt_asr._interaction({"type": "audio"}, "k", "gemini-transcribe-1", ["SpaceX"])
+    yt_asr._interaction({"type": "audio"}, "k", "gemini-transcribe-1", [])
+    cfg = [b["generation_config"]["transcription_config"] for b in sent]
+    assert cfg[0]["custom_vocabulary"] == ["SpaceX"] and cfg[0]["mode"]["type"] == "verbatim"
+    assert "custom_vocabulary" not in cfg[1]
