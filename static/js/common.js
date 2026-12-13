@@ -1704,8 +1704,7 @@
       re.lastIndex = 0;
       let m, last = 0, out = null;
       while ((m = re.exec(text))) {
-        const prev = text[m.index - 1] || ' ', next = text[m.index + m[0].length] || ' ';
-        if (/[가-힣A-Za-z]/.test(prev) || /[A-Za-z]/.test(next)) continue;   // 낱말 안은 건너뜀
+        if (!_koNameOk(text, m.index, m[0])) continue;
         const x = byForm.get(m[0]);
         out = out || [];
         out.push(text.slice(last, m.index));
@@ -1730,6 +1729,13 @@
     walk(root);
     pairs.forEach(({ p, ko }) => { if (!(p.forms || []).includes(ko)) p.forms = [...(p.forms || []), ko]; });
     return n;
+  }
+  // 바꿔도 되는 자리인가 — 낱말 안이 아니고, 한 낱말 표기(성)는 앞에 다른 로마자 낱말이 붙으면(Melania Trump), 어떤 표기든 뒤에 대문자 낱말·Jr가 이어지면(Trump Media·Trump Jr.) 두고, 주소·해시태그 안도 건드리지 않는다(wm·sa·td와 같은 규칙).
+  function _koNameOk(text, at, form) {
+    const prev = text[at - 1] || ' ', next = text[at + form.length] || ' ';
+    if (/[가-힣A-Za-z0-9_\/@#.-]/.test(prev) || /[A-Za-z0-9_\/-]/.test(next)) return false;
+    if (/^\s+(?:[A-Z][a-z]|Jr\b|Sr\b)/.test(text.slice(at + form.length))) return false;
+    return /\s/.test(form) || !/[A-Z][A-Za-z.]*\s+$/.test(text.slice(0, at));
   }
   function _unkoreanizePerson(pid) {
     document.querySelectorAll(`.ko-name[data-pid="${pid}"]`).forEach(el => {
