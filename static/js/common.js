@@ -2575,7 +2575,7 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
   };
 
   /* 꺼진 채널 영상(2026-12-13 사용자 지시) — 큐 팝업의 둘째 탭, PC·폰 공용.
-     자동처리를 끈 채널의 최근 7일 영상 메타(channel_monitor가 10분마다 모은다)를 보여 주고 바로 큐에 넣는다.
+     자동처리를 끈 채널의 최근 3일(서버 db.OFF_FEED_DAYS) 영상 메타(channel_monitor가 10분마다 모은다)를 보여 주고 바로 큐에 넣는다.
      큐에 넣기는 손으로 넣는 것과 같은 POST /queue/items라 캡처·증류는 그 채널을 지난번에 넣은 설정을 따른다.
      render(host, {onChange})가 칩(채널 거르기)·추가 버튼을 스스로 처리하고, 추가가 되면 onChange()를 부른다. */
   const OF_WAITING = ['pending', 'processing', 'kf_retry', 'deferred'];

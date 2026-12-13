@@ -361,7 +361,7 @@ def _v30(c) -> None:
 
 def _v31(c) -> None:
     # v31: 자동처리를 끈 채널의 최근 영상 메타(2026-12-13 사용자 지시 — 큐 팝업 '꺼진 채널' 탭에서 골라 큐에 넣는다).
-    # 큐(watch_queue)와 따로 둔다: 메타만 모으고 처리하지 않으며, 게시 7일이 지나면 지운다(db.off_feed_prune).
+    # 큐(watch_queue)와 따로 둔다: 메타만 모으고 처리하지 않으며, 게시 db.OFF_FEED_DAYS(3)일이 지나면 지운다(db.off_feed_prune).
     c.execute("""CREATE TABLE IF NOT EXISTS off_feed (
         yt_id      TEXT PRIMARY KEY,
         channel_id TEXT NOT NULL,

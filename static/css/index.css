@@ -2639,7 +2639,9 @@ header h1 { font-size: var(--fs-xl); }
 
 /* ── 큐 팝업 [처리 큐] [꺼진 채널 영상] 탭(2026-12-13) — 목록은 common.js YS.offFeed(PC·폰 공용 마크업) ── */
 .queue-tabs { margin-bottom: 0; flex: 0 0 auto; }
-.queue-modal-body > .prompt-tabpane.active { gap: 1rem; }
+/* 탭 패널·목록이 팝업 높이에 맞춰 줄면 목록 상자(overflow hidden)가 잘린다 — 줄지 않게 두고 팝업 본문이 스크롤한다 */
+.queue-modal-body > .prompt-tabpane.active { gap: 1rem; flex: 0 0 auto; }
+.of-list { flex: 0 0 auto; }
 .q-tab-n { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 999px;
   background: var(--surface2); color: var(--muted); font-size: .72rem; font-weight: 700; line-height: 18px; text-align: center; }
 .prompt-tab.active .q-tab-n { background: var(--text); color: var(--surface); }

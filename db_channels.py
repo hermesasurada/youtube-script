@@ -74,6 +74,11 @@ def set_channel_enabled(cid: int, enabled: bool) -> bool:
         return cur.rowcount > 0
 
 
+def set_channel_title(cid: int, title: str) -> None:
+    with db._lock:
+        db._conn().execute("UPDATE channels SET title = ? WHERE id = ?", (title, cid))
+
+
 def set_channel_baseline(cid: int) -> None:
     with db._lock:
         db._conn().execute("UPDATE channels SET baseline_done = 1 WHERE id = ?", (cid,))
@@ -279,7 +284,7 @@ def set_channel_capture(chan_id: int, enabled: bool) -> bool:
 
 
 # ── 자동처리 꺼진 채널의 최근 영상 메타: off_feed(2026-12-13) ─────────────
-OFF_FEED_DAYS = 7
+OFF_FEED_DAYS = 3   # 2026-12-13 사용자 지시 '7일치 너무 기니까 3일로'
 
 
 def off_feed_known(yt_ids) -> set[str]:

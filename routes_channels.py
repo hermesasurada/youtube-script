@@ -57,17 +57,9 @@ def _parse_channel_input(raw: str) -> tuple[str, str]:
 
 
 def _channel_feed_title(channel_id: str) -> str:
-    """채널 RSS 맨 위 <title>(채널 이름). 못 읽으면 빈 문자열."""
-    try:
-        req = urllib.request.Request(
-            f"https://www.youtube.com/feeds/videos.xml?channel_id={channel_id}",
-            headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=15) as r:
-            xml = r.read().decode("utf-8", "replace")
-        m = re.search(r"<title>([^<]+)</title>", xml)
-        return _htmlmod.unescape(m.group(1)).strip() if m else ""
-    except Exception:  # noqa: BLE001 — 이름은 없어도 등록은 된다
-        return ""
+    """채널 이름(RSS → 채널 페이지 og:title). 못 읽으면 빈 문자열 — 이름은 없어도 등록은 되고, 감시 주기에 채운다."""
+    import cm_detect
+    return cm_detect.channel_title(channel_id)
 
 
 # ── 채널 찾기(2026-12-13 사용자 지시 '바로 추가하지 말고 키워드/핸들로 검색한 뒤 결과에서 추가 — 2단계') ──
@@ -181,7 +173,8 @@ def channels_add():
     if existing:
         return yt_core._json({"error": f"이미 등록된 채널입니다: {existing.get('title') or existing.get('handle') or channel_id}",
                       "channel": existing}, 409)
-    title = _channel_feed_title(channel_id)
+    # 찾기 결과에서 추가하면 검색 결과의 채널 이름(title_name)을 마지막 대안으로 쓴다
+    title = _channel_feed_title(channel_id) or str(data.get("title_name") or "").strip()
     if not title and not handle:
         return yt_core._json({"error": f"채널 {channel_id}의 피드를 읽을 수 없습니다(없는 채널일 수 있습니다)."}, 404)
     cid = db.add_channel(channel_id, handle=handle, title=title,

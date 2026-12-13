@@ -34,7 +34,7 @@ def _rss(cid):
     return [
         {"yt_id": "NEW", "title": "새 영상", "url": "u", "published": _iso(1), "short": False, "views": 10},
         {"yt_id": "SHORT", "title": "쇼츠", "url": "u", "published": _iso(1), "short": True},
-        {"yt_id": "OLD", "title": "8일 전", "url": "u", "published": _iso(8), "short": False},
+        {"yt_id": "OLD", "title": "4일 전", "url": "u", "published": _iso(4), "short": False},
     ]
 
 
@@ -46,7 +46,7 @@ def test_collects_meta_of_disabled_channels_only(monkeypatch, tmp_path):
                         lambda cid: pages.append(cid) or [{"yt_id": "NEW", "duration": 2185}])
     assert cm_detect.collect_off_feed(now=NOW) == 1
     rows = db.off_feed_list()
-    assert [r["yt_id"] for r in rows] == ["NEW"]                  # 쇼츠·7일 지난 영상은 넣지 않는다
+    assert [r["yt_id"] for r in rows] == ["NEW"]                  # 쇼츠·3일 지난 영상은 넣지 않는다
     assert rows[0]["duration"] == 2185 and rows[0]["views"] == 10
     assert rows[0]["channel_name"] == "꺼진 채널" and rows[0]["state"] == ""
     assert not db.in_queue("NEW")                                  # 큐에는 넣지 않는다
@@ -60,7 +60,7 @@ def test_state_and_prune(monkeypatch, tmp_path):
     db.off_feed_upsert(OFF, [
         {"yt_id": "A", "title": "a", "published": datetime.now(timezone.utc).isoformat()},
         {"yt_id": "OF_B", "title": "b", "published": datetime.now(timezone.utc).isoformat()},
-        {"yt_id": "GONE", "title": "g", "published": (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()},
+        {"yt_id": "GONE", "title": "g", "published": (datetime.now(timezone.utc) - timedelta(days=4)).isoformat()},
     ])
     db.enqueue_video("OF_B", "u", "b", "manual", status="pending")
     assert db.off_feed_prune() == 1
@@ -73,7 +73,7 @@ def test_route_lists_items_and_off_channels(monkeypatch, tmp_path):
     db.off_feed_upsert(OFF, [{"yt_id": "A", "title": "a", "published": datetime.now(timezone.utc).isoformat()}])
     import app
     d = json.loads(app.app.test_client().get("/queue/off-feed").data)
-    assert d["ok"] and d["days"] == 7 and d["channels"] == ["꺼진 채널"]
+    assert d["ok"] and d["days"] == 3 and d["channels"] == ["꺼진 채널"]
     assert [v["yt_id"] for v in d["items"]] == ["A"]
 
 

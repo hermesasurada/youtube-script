@@ -91,3 +91,26 @@ def test_search_marks_registered_and_add_keeps_handle(monkeypatch):
     assert r.status_code == 200 and r.get_json()["channel"]["handle"] == "NewCh"
     _cleanup(UC)
     _cleanup(UC2)
+
+
+def test_add_uses_search_title_when_feed_title_fails(monkeypatch):
+    _cleanup(UC2)
+    c = _client(monkeypatch, title="")
+    r = c.post("/channels", json={"handle": UC2, "handle_name": "NewCh", "title_name": "검색 결과 이름"})
+    assert r.status_code == 200 and r.get_json()["channel"]["title"] == "검색 결과 이름"
+    _cleanup(UC2)
+
+
+def test_poll_fills_missing_channel_title(monkeypatch):
+    """등록 때 이름을 못 읽은 채널(2026-12-13 @peterdiamandis)은 감시 주기에 이름을 채운다."""
+    import cm_detect
+    _cleanup(UC2)
+    cid = db.add_channel(UC2, "peter", "")
+    db.set_channel_enabled(cid, False)            # 꺼진 채널도 이름은 채운다(RSS 감시는 안 함)
+    monkeypatch.setattr(cm_detect, "db", db)
+    monkeypatch.setattr(cm_detect, "channel_title", lambda ch_id: "Peter H. Diamandis")
+    monkeypatch.setattr(cm_detect, "recheck_deferred", lambda chs, dry=False: 0)
+    monkeypatch.setattr(db, "list_channels", lambda: [db.get_channel(cid)])
+    cm_detect.poll_channels()
+    assert db.get_channel(cid)["title"] == "Peter H. Diamandis"
+    _cleanup(UC2)

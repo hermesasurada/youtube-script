@@ -256,7 +256,7 @@ a.chl-logo:hover{box-shadow:0 0 0 2px var(--highlight);}
     try {
       const res = await fetch('/channels', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ handle: r.channel_id, handle_name: r.handle || '' }),
+        body: JSON.stringify({ handle: r.channel_id, handle_name: r.handle || '', title_name: r.title || '' }),
       });
       const d = await res.json().catch(() => ({}));
       if (res.status === 409 && d.channel) { r.registered = true; r.enabled = !!d.channel.enabled; _renderFound(host); return; }

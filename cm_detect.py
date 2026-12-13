@@ -77,7 +77,7 @@ def rss_recent(channel_id: str) -> list[dict]:
 def collect_off_feed(channels: list[dict] | None = None, now: datetime | None = None) -> int:
     """자동처리를 끈 채널의 최근 영상 메타만 모은다(2026-12-13 사용자 지시 — 큐 팝업 '꺼진 채널' 탭에서 골라 큐에 넣는다).
 
-    큐에는 넣지 않고 전사·필터 판정(yt-dlp)도 하지 않는다. 게시 7일 안의 영상만 두고 지난 것은 지운다.
+    큐에는 넣지 않고 전사·필터 판정(yt-dlp)도 하지 않는다. 게시 db.OFF_FEED_DAYS(3)일 안의 영상만 두고 지난 것은 지운다.
     쇼츠는 뺀다(자동처리도 늘 빼는 것). 길이는 RSS에 없어 새 영상이 보일 때만 채널 /videos 페이지를 한 번 읽어 채운다.
     RSS가 실패하면 채널 페이지로 대신한다(게시 시각은 근사). 새로 들어온 건수를 돌려준다.
     """
@@ -122,6 +122,29 @@ def collect_off_feed(channels: list[dict] | None = None, now: datetime | None = 
         added += n
     db.off_feed_prune()
     return added
+
+
+def channel_title(channel_id: str) -> str:
+    """채널 이름 — RSS 맨 위 <title>, 실패하면 채널 페이지 og:title. 못 읽으면 ''.
+    RSS 서버는 채널과 무관하게 404/500을 자주 낸다(2026-12-13 @peterdiamandis가 이름 없이 등록돼 핸들로 보였다)."""
+    import html as _html
+    try:
+        r = requests.get(f"https://www.youtube.com/feeds/videos.xml?channel_id={channel_id}",
+                         headers={"User-Agent": cm_base.UA}, timeout=15)
+        r.raise_for_status()
+        m = re.search(r"<title>([^<]+)</title>", r.text)
+        if m and m.group(1).strip():
+            return _html.unescape(m.group(1)).strip()
+    except Exception:
+        pass
+    try:
+        r = requests.get(f"https://www.youtube.com/channel/{channel_id}",
+                         headers={"User-Agent": cm_base.UA, "Accept-Language": "en"}, timeout=15)
+        r.raise_for_status()
+        m = re.search(r'<meta property="og:title" content="([^"]+)"', r.text)
+        return _html.unescape(m.group(1)).strip() if m else ""
+    except Exception:
+        return ""
 
 
 # 광고 영상(2026-10-24 사용자 지시, #1638 집코노미 '… | 흥청망청 [AD]'): 제목의 광고 표기 태그만 보고 건너뛴다.
@@ -311,6 +334,13 @@ def poll_channels(dry: bool = False) -> int:
     channels = db.list_channels()
     queued = recheck_deferred(channels, dry=dry)
     for ch in channels:
+        if not (ch.get("title") or "").strip() and not dry:
+            # 등록 때 이름을 못 읽은 채널은 다음 주기에 채운다(화면에 핸들만 보이지 않게)
+            name = channel_title(ch["channel_id"])
+            if name:
+                db.set_channel_title(ch["id"], name)
+                ch["title"] = name
+                log(f"[poll] 채널 이름 채움: @{ch.get('handle') or ''} → {name}")
         if not ch["enabled"]:
             continue
         cid, title = ch["channel_id"], ch["title"] or ch["handle"] or ch["channel_id"]

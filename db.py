@@ -251,6 +251,7 @@ from db_channels import (  # noqa: E402,F401
     add_channel,
     set_channel_enabled,
     set_channel_baseline,
+    set_channel_title,
     set_channel_min_duration,
     set_channel_distill,
     _DEFAULT_SLOTS,
