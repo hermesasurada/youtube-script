@@ -1829,8 +1829,8 @@
   function _koButtonHtml(p) {
     if (!p.english || !p.korean || !Object.keys(p.display || {}).length) return '';
     return p.prefer_korean
-      ? `<button type="button" class="pt-kobtn" title="이 인물을 원문 철자(${attrEscape(p.english)})로 되돌립니다(yt·td 공통)">원문 표기로</button>`
-      : `<button type="button" class="pt-kobtn" title="이 인물을 화면·블로그에서 '${attrEscape(p.korean)}'로 보입니다(yt·td 공통, 요약 원문은 그대로)">한글로 보기</button>`;
+      ? `<button type="button" class="pt-kobtn" title="원문 철자(${attrEscape(p.english)})로 되돌리기(yt·td 공통)" aria-label="원문 표기로">A</button>`
+      : `<button type="button" class="pt-kobtn" title="'${attrEscape(p.korean)}'(한글)로 보기 — 화면·블로그, yt·td 공통, 요약 원문은 그대로" aria-label="한글로 보기">가</button>`;
   }
   async function _setPersonKorean(p, on) {
     try {
@@ -1874,7 +1874,7 @@
     const src = (p.source && /^https?:\/\//.test(p.source)) ? `<a class="pt-src" href="${attrEscape(p.source)}" target="_blank" rel="noopener">출처</a>` : '';
     const when = /^\d{4}-\d{2}$/.test(p.checked || '') ? `<span class="pt-date">${p.checked.replace('-', '.')} 확인</span>` : '';
     t.innerHTML = `<div class="pt-name">${name}</div><div class="pt-bio">${escapeHtml(p.bio || '')}</div>`
-      + `<div class="pt-foot">${src}${when}${_koButtonHtml(p)}<button type="button" class="pt-ex" title="이 인물을 인명 소개에서 뺍니다(yt·td 공통)">✕ 인명 소개 제외</button></div>`;
+      + `<div class="pt-foot">${src}${when}${_koButtonHtml(p)}<button type="button" class="pt-ex" title="인명 소개에서 빼기(yt·td 공통)" aria-label="인명 소개 제외"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1"/><path d="M17 8h5"/></svg></button></div>`;
     const kb = t.querySelector('.pt-kobtn');
     if (kb) kb.onclick = async (e) => {
       e.stopPropagation();
@@ -2904,6 +2904,7 @@ a.ys-chip-link:hover{filter:brightness(1.12);text-decoration:none;}
 #ys-person-toast .pt-ex,#ys-person-toast .pt-undo,#ys-person-toast .pt-kobtn{margin-left:auto;background:transparent;border:1px solid #444b55;color:#b8bec6;border-radius:6px;padding:.05rem .45rem;font-size:10.5px;cursor:pointer;}
 #ys-person-toast .pt-ex:hover,#ys-person-toast .pt-undo:hover,#ys-person-toast .pt-kobtn:hover{border-color:#6b7380;color:#fff;}
 #ys-person-toast .pt-kobtn+.pt-ex{margin-left:0;}
+#ys-person-toast .pt-ex,#ys-person-toast .pt-kobtn{display:inline-flex;align-items:center;justify-content:center;width:26px;height:22px;padding:0;font-size:12px;font-weight:700;line-height:1;flex:none;}
 #ys-person-toast .pt-done{color:#9aa0a6;}
 /* 용어 툴팁(요약 팝업 화면 전용, 2026-12-07 — td term-tips와 같은 모양·인명과 같은 회색 점선 밑줄) */
 .term-tip{cursor:pointer;text-decoration:underline dotted;text-decoration-color:var(--muted,#999);text-underline-offset:3px;}
