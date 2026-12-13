@@ -24,6 +24,7 @@ import cm_detect
 import cm_health
 import cm_notify
 import db
+import db_terms
 import keyframe_report
 import kf_vision
 import kf_targets
@@ -548,6 +549,25 @@ def test_shared_term_exclusions_join_prompt_and_screen(tmp_path, monkeypatch):
     common_js = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static/js/common.js"),
                      encoding="utf-8").read()
     assert "((d && d.shared) || []).forEach" in common_js
+
+
+def test_wm_known_abbreviations_join_shared_exclusions(tmp_path, monkeypatch):
+    """2026-12-13 사용자 지시 '목록 통일': wm의 알려진 약어도 모든 뜻을 화면·블로그에서 뺀다(yt 자체 목록은 칩에 없다)."""
+    import sys
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "k.db"))
+    db._local.c = None
+    db.init()
+    db.add_term_exclusion("CPI", "소비자물가지수")
+    wm = tmp_path / "wm_terms.py"
+    wm.write_text('KNOWN_ABBREVIATIONS = (\n    "SEC", "CPI",\n)\n', encoding="utf-8")
+    sys.path.append(os.path.expanduser("~/projects/hermes-llm-log"))
+    import term_glossary
+    monkeypatch.setattr(term_glossary, "WM_TERMS_PY", wm)
+    monkeypatch.setattr(db_terms, "_shared_cache", {"at": 0.0, "rows": {}})
+    rows = db.shared_term_exclusions()
+    assert rows["sec"] == {"term": "SEC", "senses": []}
+    assert "cpi" not in rows                       # yt 자체 제외(뜻 단위)가 우선
+    db._local.c = None
 
 
 def test_term_exclusions_route(monkeypatch):

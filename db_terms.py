@@ -104,7 +104,8 @@ _SHARED_TTL = 60.0
 
 def shared_term_exclusions() -> dict[str, dict]:
     """다른 서비스(wm ✕·sa·td ✕)에서 뺀 용어와, 뺀 용어의 다른 표기(한글·영문·풀네임) — 공용 용어집의 통합 제외
-    (hermes-llm-log term_glossary.exclusion_view, 2026-12-02 사용자 지시 '제외를 한 곳에서'). 정규화 키 → {term, senses}.
+    (hermes-llm-log term_glossary.exclusion_view, 2026-12-02 사용자 지시 '제외를 한 곳에서') + wm의 알려진 약어
+    (term_glossary.known_forms('wm')). 정규화 키 → {term, senses}.
     yt 자체 목록(term_exclusions)에 이미 있는 표기는 뺀다. 60초 캐시, 못 읽으면 빈 dict(yt 목록만으로 돈다)."""
     import time
     now = time.monotonic()
@@ -125,6 +126,12 @@ def shared_term_exclusions() -> dict[str, dict]:
                 key = db.normalize_term(str(form or ""))
                 if key and key not in own and key not in rows:
                     rows[key] = {"term": str(form).strip(), "senses": senses}
+        # wm이 '알려진 약어'로 정한 목록(KNOWN_ABBREVIATIONS)도 모든 뜻을 뺀다(2026-12-13 사용자 지시 '목록 통일' —
+        # 그 전 30일 yt가 SEC·ESG·CPI·NAND에 각주 14개를 달았다). yt 자체 목록은 프롬프트 '대상 아님' 줄이다.
+        for form in term_glossary.known_forms("wm"):
+            key = db.normalize_term(form)
+            if key and key not in own and key not in rows:
+                rows[key] = {"term": form, "senses": []}
     except Exception:  # noqa: BLE001 — 통합 제외는 부가 기능
         rows = {}
     _shared_cache.update(at=now, rows=rows)

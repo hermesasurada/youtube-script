@@ -9,6 +9,8 @@ import os
 os.environ.setdefault("HERMES_LLM_LOG_DISABLED", "1")
 # 공용 용어집의 통합 제외(db.shared_term_exclusions)가 운영 DB를 읽지 않게 — 없는 파일이면 빈 목록이 온다
 os.environ.setdefault("HERMES_TERM_GLOSSARY_DB", "/nonexistent/yt-tests/term_glossary.db")
+# wm 알려진 약어(term_glossary.known_forms("wm"))도 실제 wm 파일을 읽지 않게
+os.environ.setdefault("TERM_GLOSSARY_WM_TERMS", "/nonexistent/yt-tests/wm_terms.py")
 import os
 import sys
 import tempfile
