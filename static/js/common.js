@@ -1733,7 +1733,9 @@
   // 바꿔도 되는 자리인가 — 낱말 안이 아니고, 한 낱말 표기(성)는 앞에 다른 로마자 낱말이 붙으면(Melania Trump), 어떤 표기든 뒤에 대문자 낱말·Jr가 이어지면(Trump Media·Trump Jr.) 두고, 주소·해시태그 안도 건드리지 않는다(wm·sa·td와 같은 규칙).
   function _koNameOk(text, at, form) {
     const prev = text[at - 1] || ' ', next = text[at + form.length] || ' ';
-    if (/[가-힣A-Za-z0-9_\/@#.-]/.test(prev) || /[A-Za-z0-9_\/-]/.test(next)) return false;
+    if (/[가-힣A-Za-z0-9_\/@#.]/.test(prev) || /[A-Za-z0-9_\/]/.test(next)) return false;
+    // 하이픈은 건너편이 로마자·숫자일 때만 막는다(주소 Elon-Musk·Trump-Xi는 두고 Musk-트럼프는 바꾼다)
+    if ((prev === '-' && /[A-Za-z0-9]/.test(text[at - 2] || '')) || (next === '-' && /[A-Za-z0-9]/.test(text[at + form.length + 1] || ''))) return false;
     if (/^\s+(?:[A-Z][a-z]|Jr\b|Sr\b)/.test(text.slice(at + form.length))) return false;
     return /\s/.test(form) || !/[A-Z][A-Za-z.]*\s+$/.test(text.slice(0, at));
   }
