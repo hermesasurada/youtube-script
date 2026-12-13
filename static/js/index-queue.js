@@ -82,7 +82,35 @@ const _Q_STATUS = {
 function openQueueModal() {
   document.getElementById('queue-overlay').hidden = false;
   document.body.style.overflow = 'hidden';
-  refreshQueueModal();
+  let t = 'queue';
+  try { t = localStorage.getItem('ytQueueTab') || 'queue'; } catch (e) {}
+  switchQueueTab(t);
+}
+
+/* 큐 팝업 탭(2026-12-13): [처리 큐] [꺼진 채널 영상]. 마지막 탭을 기억한다(localStorage ytQueueTab, 폰과 같은 키).
+   꺼진 채널 탭의 목록·칩·큐에 넣기는 common.js YS.offFeed가 그린다. 탭 이름 옆 숫자 = 아직 큐에 넣지 않은 영상 수. */
+function switchQueueTab(name) {
+  if (!['queue', 'offfeed'].includes(name)) name = 'queue';
+  try { localStorage.setItem('ytQueueTab', name); } catch (e) {}
+  document.querySelectorAll('#queue-overlay [data-qtab]').forEach(b => b.classList.toggle('active', b.dataset.qtab === name));
+  document.querySelectorAll('#queue-overlay [data-qpane]').forEach(p => p.classList.toggle('active', p.dataset.qpane === name));
+  if (name === 'queue') refreshQueueModal();
+  loadOffFeed(name === 'offfeed');
+}
+function refreshQueueTab() {
+  const cur = document.querySelector('#queue-overlay [data-qtab].active');
+  switchQueueTab(cur ? cur.dataset.qtab : 'queue');
+}
+async function loadOffFeed(show) {
+  const host = document.getElementById('q-offfeed');
+  if (show && !YS.offFeed.data) host.innerHTML = '<div class="utility-loading"><span></span><span></span><span></span></div>';
+  try { await YS.offFeed.load(); } catch (e) { if (show) host.innerHTML = `<div class="of-empty">불러오기 실패: ${_attrEsc(e.message)}</div>`; return; }
+  _offFeedCount();
+  if (show) YS.offFeed.render(host, { onChange: () => { _offFeedCount(); refreshQueueModal(); } });
+}
+function _offFeedCount() {
+  const n = YS.offFeed.count();
+  document.getElementById('q-offfeed-n').textContent = n ? String(n) : '';
 }
 
 /* URL 추가 폼 — 메타(제목·채널)가 확인돼야 추가 버튼이 활성화된다 */

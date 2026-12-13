@@ -278,6 +278,67 @@ def set_channel_capture(chan_id: int, enabled: bool) -> bool:
         return cur.rowcount > 0
 
 
+# ── 자동처리 꺼진 채널의 최근 영상 메타: off_feed(2026-12-13) ─────────────
+OFF_FEED_DAYS = 7
+
+
+def off_feed_known(yt_ids) -> set[str]:
+    ids = [i for i in yt_ids if i]
+    if not ids:
+        return set()
+    q = ",".join("?" * len(ids))
+    return {r[0] for r in db._conn().execute(f"SELECT yt_id FROM off_feed WHERE yt_id IN ({q})", ids)}
+
+
+def off_feed_upsert(channel_id: str, vids: list[dict]) -> int:
+    """메타만 저장(큐에 넣지 않는다). 새로 들어온 건수를 돌려준다.
+    제목·조회수·썸네일은 새 값으로, 게시 시각은 처음 값을 지킨다(채널 페이지 대체의 근사값이 주기마다 흔들린다),
+    길이는 아는 값이 있을 때만 채운다."""
+    known = off_feed_known([v["yt_id"] for v in vids])
+    with db._lock:
+        c = db._conn()
+        for v in vids:
+            c.execute(
+                """INSERT INTO off_feed (yt_id, channel_id, title, url, published, thumbnail, views, duration, seen_at)
+                   VALUES (?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(yt_id) DO UPDATE SET
+                     title     = COALESCE(NULLIF(excluded.title, ''), off_feed.title),
+                     thumbnail = COALESCE(NULLIF(excluded.thumbnail, ''), off_feed.thumbnail),
+                     views     = COALESCE(excluded.views, off_feed.views),
+                     duration  = COALESCE(excluded.duration, off_feed.duration),
+                     published = COALESCE(off_feed.published, excluded.published)""",
+                (v["yt_id"], channel_id, v.get("title") or "", v.get("url") or "",
+                 v.get("published") or None, v.get("thumbnail") or "", v.get("views"),
+                 v.get("duration"), db._now()))
+    return len({v["yt_id"] for v in vids} - known)
+
+
+def off_feed_prune(days: int = OFF_FEED_DAYS) -> int:
+    """게시(없으면 처음 본 시각)가 days일을 넘은 메타를 지운다."""
+    with db._lock:
+        return db._conn().execute(
+            """DELETE FROM off_feed
+               WHERE julianday(COALESCE(published, seen_at)) < julianday('now', ?)""",
+            (f"-{int(days)} days",)).rowcount
+
+
+def off_feed_list() -> list[dict]:
+    """최근 영상 메타(최신 게시순) + 채널명·지금 상태(history=전사됨 / 큐 상태값 / '')."""
+    rows = db._conn().execute(
+        """SELECT f.*, COALESCE(NULLIF(ch.title, ''), '@' || ch.handle, '') AS channel_name,
+                  ch.handle AS channel_handle, COALESCE(ch.enabled, 0) AS channel_enabled,
+                  (SELECT 1 FROM items i WHERE i.yt_id = f.yt_id LIMIT 1) AS transcribed,
+                  (SELECT q.status FROM watch_queue q WHERE q.yt_id = f.yt_id) AS queue_status
+           FROM off_feed f LEFT JOIN channels ch ON ch.channel_id = f.channel_id
+           ORDER BY COALESCE(f.published, f.seen_at) DESC""").fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["state"] = "history" if d.pop("transcribed") else (d["queue_status"] or "")
+        out.append(d)
+    return out
+
+
 def channel_stats() -> dict:
     """채널별 자동 처리 실적 {channel_id: {"done": 편수, "last_done": 마지막 완료 시각}}.
     설정-채널 탭에서 채널이 실제로 굴러가는지 한눈에 보이게 한다."""

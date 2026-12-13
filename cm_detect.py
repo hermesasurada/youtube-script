@@ -40,8 +40,12 @@ def resolve_channel_id(handle: str) -> str | None:
     return None
 
 
+_MEDIA_NS = "http://search.yahoo.com/mrss/"
+
+
 def rss_recent(channel_id: str) -> list[dict]:
-    """채널 RSS → 최근 업로드[{yt_id,title,url,published}] (최신순, ~15건)."""
+    """채널 RSS → 최근 업로드[{yt_id,title,url,published,short,thumbnail,views}] (최신순, ~15건).
+    short = RSS 링크가 /shorts/ 주소인 영상."""
     url = f"https://www.youtube.com/feeds/videos.xml?channel_id={channel_id}"
     r = requests.get(url, headers={"User-Agent": cm_base.UA}, timeout=20)
     r.raise_for_status()
@@ -51,13 +55,73 @@ def rss_recent(channel_id: str) -> list[dict]:
         vid = e.findtext("yt:videoId", default="", namespaces=ns)
         if not vid:
             continue
+        link = e.find("a:link", ns)
+        thumb = e.find(f".//{{{_MEDIA_NS}}}thumbnail")
+        stats = e.find(f".//{{{_MEDIA_NS}}}statistics")
+        try:
+            views = int(stats.get("views")) if stats is not None else None
+        except (TypeError, ValueError):
+            views = None
         out.append({
             "yt_id": vid,
             "title": e.findtext("a:title", default="", namespaces=ns),
             "url": f"https://www.youtube.com/watch?v={vid}",
             "published": e.findtext("a:published", default="", namespaces=ns),
+            "short": "/shorts/" in ((link.get("href") if link is not None else "") or ""),
+            "thumbnail": thumb.get("url") if thumb is not None else "",
+            "views": views,
         })
     return out
+
+
+def collect_off_feed(channels: list[dict] | None = None, now: datetime | None = None) -> int:
+    """자동처리를 끈 채널의 최근 영상 메타만 모은다(2026-12-13 사용자 지시 — 큐 팝업 '꺼진 채널' 탭에서 골라 큐에 넣는다).
+
+    큐에는 넣지 않고 전사·필터 판정(yt-dlp)도 하지 않는다. 게시 7일 안의 영상만 두고 지난 것은 지운다.
+    쇼츠는 뺀다(자동처리도 늘 빼는 것). 길이는 RSS에 없어 새 영상이 보일 때만 채널 /videos 페이지를 한 번 읽어 채운다.
+    RSS가 실패하면 채널 페이지로 대신한다(게시 시각은 근사). 새로 들어온 건수를 돌려준다.
+    """
+    from datetime import timedelta
+    now = now or datetime.now(timezone.utc)
+    cutoff = now - timedelta(days=db.OFF_FEED_DAYS)
+    channels = db.list_channels() if channels is None else channels
+    added = 0
+    for ch in channels:
+        if ch["enabled"]:
+            continue
+        cid, title = ch["channel_id"], ch["title"] or ch["handle"] or ch["channel_id"]
+        page = None
+        try:
+            vids = rss_recent(cid)
+        except Exception as e:
+            try:
+                vids = page = yt_listing.channel_videos(cid)
+            except Exception as e2:
+                log(f"[off-feed] {title}: 수집 실패 RSS {e} / 채널 페이지 {e2}")
+                continue
+        recent = []
+        for v in vids:
+            pub = _parse_ts(v.get("published"))
+            if v.get("short") or not pub or pub < cutoff:
+                continue
+            v["published"] = pub.astimezone(timezone.utc).replace(microsecond=0).isoformat()
+            recent.append(v)
+        known = db.off_feed_known([v["yt_id"] for v in recent])
+        if page is None and any(v["yt_id"] not in known for v in recent):
+            try:
+                page = yt_listing.channel_videos(cid)
+            except Exception as e:
+                log(f"[off-feed] {title}: 길이 조회 실패 {e}")
+        if page:
+            dur = {p["yt_id"]: p.get("duration") for p in page}
+            for v in recent:
+                v["duration"] = v.get("duration") or dur.get(v["yt_id"])
+        n = db.off_feed_upsert(cid, recent)
+        if n:
+            log(f"[off-feed] {title}: 새 영상 {n}건")
+        added += n
+    db.off_feed_prune()
+    return added
 
 
 # 광고 영상(2026-10-24 사용자 지시, #1638 집코노미 '… | 흥청망청 [AD]'): 제목의 광고 표기 태그만 보고 건너뛴다.

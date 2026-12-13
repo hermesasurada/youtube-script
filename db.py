@@ -268,6 +268,11 @@ from db_channels import (  # noqa: E402,F401
     mark_channel_checked,
     set_channel_capture,
     channel_stats,
+    OFF_FEED_DAYS,
+    off_feed_known,
+    off_feed_upsert,
+    off_feed_prune,
+    off_feed_list,
 )
 from db_terms import (  # noqa: E402,F401
     _TERM_HYPHENS_RE,

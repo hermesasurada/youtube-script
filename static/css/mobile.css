@@ -655,3 +655,34 @@
       /* 설정 > 채널 탭: 목록 상자(테두리·머리줄)는 channel-list.js가 그리므로 바깥 껍데기는 비운다 — overflow가 있으면 검색줄 고정(sticky)이 안 된다 */
     .ch-list-shell.chl-shell { border: 0; border-radius: 0; background: transparent; overflow: visible; }
     .ch-list-shell.chl-shell > .m-utility-section-head { padding-left: 0; padding-right: 0; background: transparent; border: 0; }
+
+/* 큐 팝업 [처리 큐] [꺼진 채널 영상] 탭(2026-12-13) — 탭은 설정 팝업과 같은 .set-tabs, 목록 마크업은 common.js YS.offFeed */
+.q-tab-n { display: inline-block; min-width: 18px; margin-left: 5px; padding: 0 5px; border-radius: 999px;
+  background: var(--border); color: var(--muted); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.set-tab[aria-selected="true"] .q-tab-n { background: var(--text); color: var(--surface); }
+.of-note { margin: 0 0 10px; font-size: var(--fs-xs); color: var(--muted); line-height: 1.5; }
+.of-chips { display: flex; gap: 6px; margin: 0 0 10px; overflow-x: auto; scrollbar-width: none; }
+.of-chips::-webkit-scrollbar { display: none; }
+.of-chip { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 11px; border: 1px solid var(--border);
+  border-radius: 999px; background: var(--surface); color: var(--muted); font: inherit; font-size: var(--fs-xs); white-space: nowrap; }
+.of-chip span { font-weight: 700; }
+.of-chip.sel { background: var(--text); border-color: var(--text); color: var(--surface); }
+.of-list { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
+.of-row { display: grid; grid-template-columns: 112px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 10px; row-gap: 6px;
+  padding: 10px; border-bottom: 1px solid var(--border); }
+.of-row:last-child { border-bottom: 0; }
+.of-row.of-done { opacity: .55; }
+.of-thumb { grid-row: 1 / span 2; position: relative; display: block; width: 112px; aspect-ratio: 16 / 9; border-radius: var(--radius-sm);
+  overflow: hidden; background: var(--surface2); align-self: start; }
+.of-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.of-dur { position: absolute; right: 3px; bottom: 3px; padding: 0 4px; border-radius: 3px; background: rgba(0,0,0,.78);
+  color: #fff; font-size: 10.5px; font-weight: 600; line-height: 15px; }
+.of-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  color: var(--text); text-decoration: none; font-size: var(--fs-sm); line-height: 1.4; font-weight: 600; }
+.of-sub { margin-top: 2px; font-size: var(--fs-xs); color: var(--muted); }
+.of-ctl { justify-self: end; }
+.of-add { height: 32px; padding: 0 14px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--text); font: inherit; font-size: var(--fs-sm); font-weight: 600; }
+.of-add:disabled { opacity: .6; }
+.of-state { font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
+.of-empty { padding: 1.4rem .5rem; text-align: center; color: var(--muted); font-size: var(--fs-sm); }

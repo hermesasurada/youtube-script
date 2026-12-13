@@ -445,6 +445,11 @@ def main() -> int:
         if not args.drain_only:
             q = cm_detect.poll_channels()
             log(f"[poll] 신규 적재 {q}건, 큐: {db.queue_counts()}")
+            # 자동처리를 끈 채널은 메타만 모은다(큐 팝업 '꺼진 채널' 탭). 실패해도 감시·처리는 계속한다.
+            try:
+                cm_detect.collect_off_feed()
+            except Exception as e:
+                log(f"[off-feed] 수집 오류: {e}")
         if not args.poll_only:
             drain()
             log(f"[drain] 완료, 큐: {db.queue_counts()}")

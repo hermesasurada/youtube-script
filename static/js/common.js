@@ -2574,8 +2574,96 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
     },
   };
 
+  /* 꺼진 채널 영상(2026-12-13 사용자 지시) — 큐 팝업의 둘째 탭, PC·폰 공용.
+     자동처리를 끈 채널의 최근 7일 영상 메타(channel_monitor가 10분마다 모은다)를 보여 주고 바로 큐에 넣는다.
+     큐에 넣기는 손으로 넣는 것과 같은 POST /queue/items라 캡처·증류는 그 채널을 지난번에 넣은 설정을 따른다.
+     render(host, {onChange})가 칩(채널 거르기)·추가 버튼을 스스로 처리하고, 추가가 되면 onChange()를 부른다. */
+  const OF_WAITING = ['pending', 'processing', 'kf_retry', 'deferred'];
+  const OF_STATE = { history: '전사됨', pending: '큐 대기', processing: '처리 중', kf_retry: '캡처 재시도', deferred: '보류' };
+  const offFeed = {
+    data: null, channel: '',
+    async load() {
+      const d = await (await fetch('/queue/off-feed')).json();
+      this.data = d;
+      return d;
+    },
+    addable(v) { return v.state !== 'history' && !OF_WAITING.includes(v.state); },
+    count() { return this.data ? this.data.items.filter(v => this.addable(v)).length : 0; },
+    _ago(iso) {
+      const t = Date.parse(iso || '');
+      if (!t) return '';
+      const m = Math.max(0, (Date.now() - t) / 60000);
+      if (m < 60) return `${Math.max(1, Math.round(m))}분 전`;
+      if (m < 1440) return `${Math.round(m / 60)}시간 전`;
+      return `${Math.round(m / 1440)}일 전`;
+    },
+    _views(n) {
+      if (n == null) return '';
+      return n >= 10000 ? `조회 ${(n / 10000).toFixed(n >= 100000 ? 0 : 1)}만` : `조회 ${n.toLocaleString()}`;
+    },
+    _row(v) {
+      const url = `https://www.youtube.com/watch?v=${encodeURIComponent(v.yt_id)}`;
+      const dur = fmtClock(v.duration);
+      const sub = [v.channel_name, this._ago(v.published), this._views(v.views)].filter(Boolean).join(' · ');
+      const ctl = this.addable(v)
+        ? `<button type="button" class="of-add" data-of-add="${attrEscape(v.yt_id)}">큐에 넣기</button>`
+        : `<span class="of-state of-${attrEscape(v.state)}">${OF_STATE[v.state] || v.state}</span>`;
+      return `<div class="of-row${this.addable(v) ? '' : ' of-done'}">
+        <a class="of-thumb" href="${url}" target="_blank" rel="noopener" title="YouTube에서 보기">
+          <img src="https://i.ytimg.com/vi/${encodeURIComponent(v.yt_id)}/mqdefault.jpg" alt="" loading="lazy">${dur ? `<span class="of-dur">${dur}</span>` : ''}</a>
+        <div class="of-main"><a class="of-title" href="${url}" target="_blank" rel="noopener">${escapeHtml(v.title || v.yt_id)}</a>
+          <div class="of-sub">${escapeHtml(sub)}</div></div>
+        <div class="of-ctl">${ctl}</div></div>`;
+    },
+    render(host, opts = {}) {
+      const d = this.data;
+      if (!host) return;
+      if (!d || !d.ok) { host.innerHTML = '<div class="of-empty">불러오지 못했습니다.</div>'; return; }
+      const names = [...new Set(d.items.map(v => v.channel_name).filter(Boolean))];
+      if (this.channel && !names.includes(this.channel)) this.channel = '';
+      const rows = d.items.filter(v => !this.channel || v.channel_name === this.channel);
+      const chip = (name, label, n) => `<button type="button" class="of-chip${this.channel === name ? ' sel' : ''}" data-of-ch="${attrEscape(name)}">${escapeHtml(label)}<span>${n}</span></button>`;
+      const chips = names.length > 1 ? `<div class="of-chips">${chip('', '전체', d.items.length)}${names.map(n =>
+        chip(n, n, d.items.filter(v => v.channel_name === n).length)).join('')}</div>` : '';
+      const offNames = d.channels || [];
+      host.innerHTML = `<p class="of-note">자동처리를 끈 채널 ${offNames.length}곳의 최근 ${d.days}일 영상입니다. 메타만 모아 두고(10분마다, 쇼츠 제외) ${d.days}일이 지나면 지웁니다.</p>`
+        + chips
+        + (rows.length ? `<div class="of-list">${rows.map(v => this._row(v)).join('')}</div>`
+                       : `<div class="of-empty">${offNames.length ? '최근 영상이 없습니다.' : '자동처리를 끈 채널이 없습니다.'}</div>`);
+      host.onclick = async (e) => {
+        const ch = e.target.closest('[data-of-ch]');
+        if (ch) { this.channel = ch.dataset.ofCh; this.render(host, opts); return; }
+        const btn = e.target.closest('[data-of-add]');
+        if (btn) await this.add(btn, host, opts);
+      };
+    },
+    async add(btn, host, opts) {
+      const v = this.data.items.find(x => x.yt_id === btn.dataset.ofAdd);
+      if (!v) return;
+      btn.disabled = true;
+      btn.textContent = '넣는 중…';
+      try {
+        const r = await fetch('/queue/items', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: `https://www.youtube.com/watch?v=${v.yt_id}`, title: v.title }),
+        });
+        const d = await r.json();
+        if (d.ok) v.state = 'pending';
+        else if (d.duplicate === 'history') v.state = 'history';
+        else if (d.duplicate === 'queue') v.state = 'pending';
+        else throw new Error(d.error || '등록 실패');
+        this.render(host, opts);
+        if (opts.onChange) opts.onChange(d);
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = '큐에 넣기';
+        alert('큐에 넣지 못했습니다: ' + e.message);
+      }
+    },
+  };
+
   global.YS = {
-    fmtUnreadDur, hms, thumbFallback, termSenseTitle, uploaderSort, queueApi,
+    fmtUnreadDur, hms, thumbFallback, termSenseTitle, uploaderSort, queueApi, offFeed,
     monitorModels: { load: mmLoad, mount: mmMount, fields: mmFields },
     withinRecentDays,
     renderMarkdown,

@@ -226,10 +226,15 @@
         <span class="sum-panel-badge sum-panel-badge-alt">큐</span>
         <div><span class="sum-panel-title">영상 처리 큐</span><span class="utility-subtitle">대기 순서와 영상별 옵션을 관리합니다</span></div>
       </div>
-      <button class="btn-sm btn-ghost utility-refresh" onclick="refreshQueueModal()" title="새로고침">↻ 새로고침</button>
+      <button class="btn-sm btn-ghost utility-refresh" onclick="refreshQueueTab()" title="새로고침">↻ 새로고침</button>
       <button class="sum-panel-close" onclick="closeQueueModal()" title="닫기">×</button>
     </div>
     <div class="sum-panel-body utility-panel-body queue-modal-body">
+      <div class="prompt-tabs queue-tabs" role="tablist">
+        <button type="button" class="prompt-tab active" role="tab" data-qtab="queue" onclick="switchQueueTab('queue')">처리 큐</button>
+        <button type="button" class="prompt-tab" role="tab" data-qtab="offfeed" onclick="switchQueueTab('offfeed')">꺼진 채널 영상<span class="q-tab-n" id="q-offfeed-n"></span></button>
+      </div>
+      <section class="prompt-tabpane active" data-qpane="queue">
       <!-- URL 추가: 메타(제목·채널)가 확인되면 버튼이 활성화된다 -->
       <section class="utility-card q-add-card">
         <div class="utility-section-head"><span>새 영상 추가</span><small>YouTube URL</small></div>
@@ -252,6 +257,8 @@
       <div id="queue-modal-body" class="utility-stack">
         <div class="utility-loading"><span></span><span></span><span></span></div>
       </div>
+      </section>
+      <section class="prompt-tabpane" data-qpane="offfeed" id="q-offfeed"></section>
     </div>
   </div>
 </div>

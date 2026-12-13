@@ -46,8 +46,22 @@ def _published(item: dict, now: datetime) -> str:
     return ""
 
 
+_DUR_RE = re.compile(r"^(?:(\d+):)?(\d{1,2}):(\d{2})$")
+
+
+def _duration(item: dict) -> int | None:
+    """썸네일 위 길이 배지('36:25'·'1:02:03') → 초. 라이브·쇼츠 배지나 배지가 없으면 None."""
+    for b in _walk(item, "thumbnailBadgeViewModel"):
+        m = _DUR_RE.match(((b or {}).get("text") or "").strip())
+        if m:
+            h, mi, s = (int(x) if x else 0 for x in m.groups())
+            return h * 3600 + mi * 60 + s
+    return None
+
+
 def parse_videos(page: str, now: datetime | None = None) -> list[dict]:
-    """채널 페이지 HTML → [{yt_id,title,url,published,thumb}] (최신순). thumb은 한국어 썸네일이 있을 때만."""
+    """채널 페이지 HTML → [{yt_id,title,url,published,thumb,duration}] (최신순). thumb은 한국어 썸네일이 있을 때만,
+    duration(초)은 길이 배지가 있을 때만."""
     i = page.find("ytInitialData")
     if i < 0:
         return []
@@ -63,7 +77,7 @@ def parse_videos(page: str, now: datetime | None = None) -> list[dict]:
         sources = next(_walk(v, "sources"), None) or [{}]
         thumb = sources[-1].get("url") or ""
         out.append({"yt_id": vid, "title": title, "url": f"https://www.youtube.com/watch?v={vid}",
-                    "published": _published(meta, now),
+                    "published": _published(meta, now), "duration": _duration(v),
                     "thumb": thumb if "/vi_lc/" in thumb and "_ko." in thumb else ""})
     return out
 

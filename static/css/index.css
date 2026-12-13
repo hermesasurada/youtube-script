@@ -2636,3 +2636,37 @@ header h1 { font-size: var(--fs-xl); }
 
 /* 설정 > 채널 탭: 목록은 channel-list.js(공용)가 그린다 — 옛 ul 목록 상자 규칙을 걷어낸다 */
 #channels-list.chl { display: flex; gap: 0; border: 0; border-radius: 0; background: transparent; overflow: visible; }
+
+/* ── 큐 팝업 [처리 큐] [꺼진 채널 영상] 탭(2026-12-13) — 목록은 common.js YS.offFeed(PC·폰 공용 마크업) ── */
+.queue-tabs { margin-bottom: 0; flex: 0 0 auto; }
+.queue-modal-body > .prompt-tabpane.active { gap: 1rem; }
+.q-tab-n { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 999px;
+  background: var(--surface2); color: var(--muted); font-size: .72rem; font-weight: 700; line-height: 18px; text-align: center; }
+.prompt-tab.active .q-tab-n { background: var(--text); color: var(--surface); }
+.of-note { margin: 0; font-size: var(--fs-xs); color: var(--muted); line-height: 1.5; }
+.of-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.of-chip { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border: 1px solid var(--border);
+  border-radius: 999px; background: var(--surface); color: var(--muted); font: inherit; font-size: var(--fs-xs); cursor: pointer; }
+.of-chip span { font-weight: 700; font-variant-numeric: tabular-nums; }
+.of-chip:hover { color: var(--text); border-color: var(--border-strong); }
+.of-chip.sel { background: var(--text); border-color: var(--text); color: var(--surface); }
+.of-list { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.of-row { display: grid; grid-template-columns: 128px minmax(0, 1fr) auto; gap: 12px; align-items: center;
+  padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.of-row:last-child { border-bottom: 0; }
+.of-row.of-done { opacity: .55; }
+.of-thumb { position: relative; display: block; width: 128px; aspect-ratio: 16 / 9; border-radius: var(--radius-sm);
+  overflow: hidden; background: var(--surface2); }
+.of-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.of-dur { position: absolute; right: 4px; bottom: 4px; padding: 0 4px; border-radius: 3px; background: rgba(0,0,0,.78);
+  color: #fff; font-size: 11px; font-weight: 600; line-height: 16px; font-variant-numeric: tabular-nums; }
+.of-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  color: var(--text); text-decoration: none; font-size: var(--fs-md); line-height: 1.4; font-weight: 600; }
+.of-title:hover { text-decoration: underline; }
+.of-sub { margin-top: 3px; font-size: var(--fs-xs); color: var(--muted); }
+.of-add { height: 30px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--text); font: inherit; font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; cursor: pointer; }
+.of-add:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+.of-add:disabled { opacity: .6; cursor: default; }
+.of-state { font-size: var(--fs-xs); font-weight: 600; color: var(--muted); white-space: nowrap; }
+.of-empty { padding: 1.4rem .5rem; text-align: center; color: var(--muted); font-size: var(--fs-md); }

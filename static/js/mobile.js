@@ -562,7 +562,30 @@ async function openQueueM() {
   $('font-ctrl').hidden = true;
   openModal('영상 처리 큐', 'utility');
   $('modal-body').className = 'modal-body queue';
+  try { _mqTab = localStorage.getItem('ytQueueTab') === 'offfeed' ? 'offfeed' : 'queue'; } catch (e) {}
   await loadQueueM();
+}
+/* 큐 팝업 탭(2026-12-13, PC와 같은 키 ytQueueTab): [처리 큐] [꺼진 채널 영상] — 목록은 common.js YS.offFeed가 그린다. */
+let _mqTab = 'queue';
+function mqTabs() {
+  const n = YS.offFeed.count();
+  return `<div class="set-tabs mq-tabs" role="tablist">`
+    + `<button type="button" class="set-tab" role="tab" aria-selected="${_mqTab === 'queue'}" onclick="mqSwitchTab('queue')">처리 큐</button>`
+    + `<button type="button" class="set-tab" role="tab" aria-selected="${_mqTab === 'offfeed'}" onclick="mqSwitchTab('offfeed')">꺼진 채널 영상${n ? `<span class="q-tab-n">${n}</span>` : ''}</button></div>`;
+}
+function mqSwitchTab(name) {
+  _mqTab = name === 'offfeed' ? 'offfeed' : 'queue';
+  try { localStorage.setItem('ytQueueTab', _mqTab); } catch (e) {}
+  $('modal-body').scrollTop = 0;
+  loadQueueM();
+}
+async function loadOffFeedM() {
+  const body = $('modal-body');
+  if (!YS.offFeed.data) body.innerHTML = mqTabs() + '<div class="ch-empty">불러오는 중…</div>';
+  try { await YS.offFeed.load(); }
+  catch (e) { body.innerHTML = mqTabs() + `<div class="ch-empty">불러오기 실패: ${attrEsc(e.message)}</div>`; return; }
+  body.innerHTML = mqTabs() + '<div id="mq-offfeed"></div>';
+  YS.offFeed.render($('mq-offfeed'), { onChange: () => { const t = body.querySelector('.mq-tabs'); if (t) t.outerHTML = mqTabs(); } });
 }
 let _mqPvTimer = null, _mqPv = null;
 function mqPreviewDebounced() { clearTimeout(_mqPvTimer); _mqPvTimer = setTimeout(mqPreview, 350); }
@@ -630,8 +653,12 @@ async function mqAdd() {
 function mqHms(sec) { return YS.hms(sec); }
 
 async function loadQueueM() {
+  if (_mqTab === 'offfeed') return loadOffFeedM();
   const body = $('modal-body');
   body.innerHTML = '<div class="ch-empty">불러오는 중…</div>';
+  YS.offFeed.load().then(() => {                 // 탭 숫자만 — 목록은 그 탭을 열 때 그린다
+    const t = body.querySelector('.mq-tabs'); if (t && _mqTab === 'queue') t.outerHTML = mqTabs();
+  }).catch(() => {});
   try {
     const d = await (await fetch('/queue/items')).json();
     const row = (v, i, movable, extraCtl = '') => {
@@ -676,7 +703,7 @@ async function loadQueueM() {
     const group = (title, count, rows, empty = '') => `<section class="mq-group">`
       + `<div class="mq-sec"><span>${title}</span><span>${count}건</span></div>`
       + (rows || `<div class="ch-empty">${empty}</div>`) + `</section>`;
-    body.innerHTML = `<section class="m-utility-card mq-add-card">
+    body.innerHTML = mqTabs() + `<section class="m-utility-card mq-add-card">
        <div class="m-utility-section-head"><span>새 영상 추가</span><small>YouTube URL</small></div>
        <div class="mq-add"><input type="url" id="mq-add-url" placeholder="https://youtu.be/..."
          oninput="mqPreviewDebounced()"><button class="mq-paste" onclick="mqPaste()" title="클립보드에서 붙여넣기">📋</button><button id="mq-add-btn" onclick="mqAdd()" disabled>추가</button></div>

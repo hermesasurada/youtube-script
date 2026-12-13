@@ -359,6 +359,24 @@ def _v30(c) -> None:
     c.execute("PRAGMA user_version = 30")
 
 
+def _v31(c) -> None:
+    # v31: 자동처리를 끈 채널의 최근 영상 메타(2026-12-13 사용자 지시 — 큐 팝업 '꺼진 채널' 탭에서 골라 큐에 넣는다).
+    # 큐(watch_queue)와 따로 둔다: 메타만 모으고 처리하지 않으며, 게시 7일이 지나면 지운다(db.off_feed_prune).
+    c.execute("""CREATE TABLE IF NOT EXISTS off_feed (
+        yt_id      TEXT PRIMARY KEY,
+        channel_id TEXT NOT NULL,
+        title      TEXT,
+        url        TEXT,
+        published  TEXT,      -- ISO(UTC). RSS는 정확, 채널 페이지 대체는 근사
+        thumbnail  TEXT,
+        views      INTEGER,
+        duration   INTEGER,   -- 초. 채널 페이지에서만 알 수 있어 없으면 NULL
+        seen_at    TEXT
+    )""")
+    c.execute("CREATE INDEX IF NOT EXISTS idx_off_feed_published ON off_feed(published)")
+    c.execute("PRAGMA user_version = 31")
+
+
 MIGRATIONS = [
     (1, _v1),
     (2, _v2),
@@ -389,4 +407,5 @@ MIGRATIONS = [
     (28, _v28),
     (29, _v29),
     (30, _v30),
+    (31, _v31),
 ]

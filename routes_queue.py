@@ -34,6 +34,14 @@ def queue_preview():
                   "start_label": yt_core._format_duration(start_sec) if start_sec else ""})
 
 
+@app.route("/queue/off-feed")
+def queue_off_feed():
+    """자동처리를 끈 채널의 최근 영상 메타(큐 팝업 '꺼진 채널' 탭) — 큐에 넣기는 POST /queue/items."""
+    return yt_core._json({"ok": True, "days": db.OFF_FEED_DAYS, "items": db.off_feed_list(),
+                          "channels": [c["title"] or "@" + (c["handle"] or "")
+                                       for c in db.list_channels() if not c["enabled"]]})
+
+
 @app.route("/queue/items")
 def queue_items():
     return yt_core._json(yt_queue._attach_queue_eta(db.queue_overview()))
