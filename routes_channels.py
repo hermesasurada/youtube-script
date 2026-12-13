@@ -70,11 +70,100 @@ def _channel_feed_title(channel_id: str) -> str:
         return ""
 
 
+# ── 채널 찾기(2026-12-13 사용자 지시 '바로 추가하지 말고 키워드/핸들로 검색한 뒤 결과에서 추가 — 2단계') ──
+# @핸들·채널 주소·UC… 는 그 채널 하나를, 나머지 글자는 YouTube 채널 검색(로그인 없는 공개 검색 페이지, 필터 '채널')
+# 결과를 돌려준다. 추가는 결과의 채널 ID로 POST /channels.
+_SEARCH_CHANNELS_SP = "EgIQAg%253D%253D"   # 검색 필터: 채널만
+_SUBS_RE = re.compile(r"구독자|subscriber", re.I)
+
+
+def _is_channel_ref(q: str) -> bool:
+    return q.startswith("@") or "youtube.com" in q.lower() or bool(_CHANNEL_ID_RE.search(q))
+
+
+def _search_channels(q: str, limit: int = 12) -> list[dict]:
+    import json as _json
+    import yt_listing
+    req = urllib.request.Request(
+        "https://www.youtube.com/results?search_query=" + urllib.parse.quote(q) + "&sp=" + _SEARCH_CHANNELS_SP,
+        headers={"User-Agent": yt_listing.UA, "Accept-Language": "ko-KR,ko;q=0.9"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        page = r.read().decode("utf-8", "replace")
+    return _parse_channel_search(page, limit)
+
+
+def _parse_channel_search(page: str, limit: int = 12) -> list[dict]:
+    """검색 결과 HTML의 channelRenderer → [{channel_id,title,handle,subscribers,thumbnail,description}].
+    구독자 수와 @핸들이 어느 칸에 오는지는 화면 판마다 바뀌어(2026-12 판은 subscriberCountText에 @핸들) 글자로 가른다."""
+    import json as _json
+    import yt_listing
+    i = page.find("ytInitialData")
+    if i < 0:
+        return []
+    data, _ = _json.JSONDecoder().raw_decode(page[page.find("{", i):])
+    out, seen = [], set()
+    for c in yt_listing._walk(data, "channelRenderer"):
+        cid = c.get("channelId") or ""
+        if not _CHANNEL_ID_RE.fullmatch(cid) or cid in seen:
+            continue
+        seen.add(cid)
+        texts = [(c.get(k) or {}).get("simpleText") or "" for k in ("subscriberCountText", "videoCountText")]
+        base = (((c.get("navigationEndpoint") or {}).get("browseEndpoint") or {}).get("canonicalBaseUrl") or "")
+        handle = base[2:] if base.startswith("/@") else next((t[1:] for t in texts if t.startswith("@")), "")
+        thumbs = ((c.get("thumbnail") or {}).get("thumbnails") or [{}])
+        thumb = thumbs[-1].get("url") or ""
+        out.append({
+            "channel_id": cid,
+            "title": ((c.get("title") or {}).get("simpleText") or "").strip(),
+            "handle": urllib.parse.unquote(handle),
+            "subscribers": next((t for t in texts if _SUBS_RE.search(t)), ""),
+            "thumbnail": ("https:" + thumb) if thumb.startswith("//") else thumb,
+            "description": "".join(r.get("text", "") for r in (c.get("descriptionSnippet") or {}).get("runs") or []).strip(),
+        })
+        if len(out) >= limit:
+            break
+    return out
+
+
+@app.route("/channels/search")
+def channels_search():
+    q = "".join(c for c in (request.args.get("q") or "").strip() if unicodedata.category(c) != "Cf")
+    if not q:
+        return yt_core._json({"error": "찾을 채널 이름·키워드·@핸들을 넣어 주세요."}, 400)
+    try:
+        if _is_channel_ref(q):
+            channel_id, handle = _parse_channel_input(q)
+            if not channel_id and handle:
+                import cm_detect
+                channel_id = cm_detect.resolve_channel_id(handle) or ""
+            if not channel_id:
+                return yt_core._json({"ok": True, "results": []})
+            results = [{"channel_id": channel_id, "title": _channel_feed_title(channel_id), "handle": handle,
+                        "subscribers": "", "thumbnail": f"/channels/logo/{channel_id}", "description": ""}]
+            if not results[0]["title"] and not handle:
+                results = []
+        else:
+            results = _search_channels(q)
+    except Exception as e:  # noqa: BLE001
+        code = getattr(getattr(e, "response", None), "status_code", None)
+        if code == 404:
+            return yt_core._json({"ok": True, "results": []})
+        return yt_core._json({"error": f"채널 검색 실패: {e}"}, 502)
+    reg = {c["channel_id"]: c for c in db.list_channels()}
+    for r in results:
+        c = reg.get(r["channel_id"])
+        r["registered"] = bool(c)
+        r["enabled"] = bool(c and c.get("enabled"))
+    return yt_core._json({"ok": True, "results": results})
+
+
 @app.route("/channels", methods=["POST"])
 def channels_add():
     data = request.get_json(silent=True) or {}
     raw = str(data.get("handle") or data.get("channel") or "").strip()
     channel_id, handle = _parse_channel_input(raw)
+    if channel_id and not handle:   # 찾기 결과에서 추가할 때는 채널 ID와 함께 @핸들을 넘긴다
+        handle = str(data.get("handle_name") or "").strip().lstrip("@")
     if not channel_id and not handle:
         return yt_core._json({"error": "@핸들, 채널 주소 또는 UC로 시작하는 채널 ID를 넣어 주세요."}, 400)
     if not channel_id:

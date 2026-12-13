@@ -46,3 +46,48 @@ def test_unknown_or_bad_input(monkeypatch):
     assert c.post("/channels", json={"handle": "@없는채널"}).status_code == 404
     assert c.post("/channels", json={"handle": ""}).status_code == 400
     assert c.post("/channels", json={"handle": "hello world"}).status_code == 400
+
+
+# ── 채널 찾기 → 결과에서 추가(2026-12-13 사용자 지시, 2단계) ──
+UC2 = "UC" + "B" * 22
+
+
+def _search_page(*renderers):
+    import json
+    data = {"contents": [{"channelRenderer": r} for r in renderers]}
+    return "<script>var ytInitialData = " + json.dumps(data, ensure_ascii=False) + ";</script>"
+
+
+def test_parse_channel_search_reads_handle_and_subscribers_in_either_slot():
+    page = _search_page(
+        {"channelId": UC2, "title": {"simpleText": "새 채널"},
+         "navigationEndpoint": {"browseEndpoint": {"canonicalBaseUrl": "/@NewCh"}},
+         "subscriberCountText": {"simpleText": "@NewCh"}, "videoCountText": {"simpleText": "구독자 1.2만명"},
+         "thumbnail": {"thumbnails": [{"url": "//yt3.ggpht.com/x=s88"}, {"url": "//yt3.ggpht.com/x=s176"}]},
+         "descriptionSnippet": {"runs": [{"text": "소개"}]}},
+        {"channelId": UC2, "title": {"simpleText": "중복"}},              # 같은 채널은 한 번만
+        {"channelId": "not-a-channel", "title": {"simpleText": "잘못된 ID"}})
+    got = routes_channels._parse_channel_search(page)
+    assert got == [{"channel_id": UC2, "title": "새 채널", "handle": "NewCh", "subscribers": "구독자 1.2만명",
+                    "thumbnail": "https://yt3.ggpht.com/x=s176", "description": "소개"}]
+
+
+def test_search_marks_registered_and_add_keeps_handle(monkeypatch):
+    _cleanup(UC)
+    _cleanup(UC2)
+    c = _client(monkeypatch)
+    assert c.post("/channels", json={"handle": "@TestCh"}).status_code == 200
+    monkeypatch.setattr(routes_channels, "_search_channels", lambda q: [
+        {"channel_id": UC, "title": "테스트 채널", "handle": "TestCh", "subscribers": "", "thumbnail": "", "description": ""},
+        {"channel_id": UC2, "title": "새 채널", "handle": "NewCh", "subscribers": "", "thumbnail": "", "description": ""}])
+    d = c.get("/channels/search?q=테스트").get_json()
+    assert [(r["channel_id"], r["registered"]) for r in d["results"]] == [(UC, True), (UC2, False)]
+    # @핸들·주소는 검색하지 않고 그 채널 하나
+    one = c.get("/channels/search?q=@TestCh").get_json()["results"]
+    assert [r["channel_id"] for r in one] == [UC] and one[0]["registered"]
+    assert c.get("/channels/search?q=").status_code == 400
+    # 2단계: 결과의 채널 ID + @핸들로 등록
+    r = c.post("/channels", json={"handle": UC2, "handle_name": "@NewCh"})
+    assert r.status_code == 200 and r.get_json()["channel"]["handle"] == "NewCh"
+    _cleanup(UC)
+    _cleanup(UC2)

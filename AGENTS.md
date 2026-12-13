@@ -238,7 +238,7 @@ YouTube 영상을 전사(whisper.cpp)하고 한국어로 요약·캡처해 서�
 - **유튜브 한국어 제목 예외 채널**(2026-12-08 사용자 지시): `yt_titles.YT_KO_TITLE_SKIP_CHANNELS`(Vampyre Drakul·Latent Space·Everyday Astronaut·iConnections·a16z·New York Times Events·Axios Live)는 채널이 단 한국어 제목이 편집 파일명·남의 영상 제목·인명만·철자 오기였다. 이 채널들은 목록을 읽지 않고 늘 원제를 LLM으로 옮긴다. 같은 문제가 보이는 채널은 이 표에 channel id를 더한다.
 - **채널명**: `channels.title`은 한국 시청자가 보는 이름(Accept-Language ko의 og:title)에 맞춘다. `items.uploader`와 다를 수 있으므로 **이름이 아니라 채널 주소로 잇는다**. `handle`은 @ 없이 저장한다.
 - 목록·필터·검색의 채널명은 `/history` 응답에서 UC id로 등록 채널을 찾아 `channels.title`로 바꿔 보인다(`db._apply_channel_title`). DB의 `items.uploader`는 그대로 둔다(블로그 라벨·증류 제외 매칭이 쓴다).
-- **채널 추가**: 설정 > 채널 탭 → `POST /channels {handle}`(@핸들·채널 주소·UC… ID). 핸들은 `resolve_channel_id`(채널 페이지 canonical 우선 — 추천 채널 ID 오인 방지)로 찾는다. 없는 채널 404, 이미 있으면 409.
+- **채널 추가는 찾기 → 추가 2단계**(2026-12-13 사용자 지시 — 입력하자마자 등록하지 않는다): 설정 > 채널 탭 맨 위 '채널 찾기' 칸이 `GET /channels/search?q=`를 부른다. 이름·키워드는 YouTube 공개 검색 페이지(필터 '채널', `_parse_channel_search` — 구독자 수와 @핸들이 어느 칸에 오는지는 판마다 바뀌어 글자로 가른다)에서 최대 12개, @핸들·채널 주소·UC… ID는 그 채널 하나(`resolve_channel_id` — 채널 페이지 canonical 우선, 추천 채널 ID 오인 방지)다. 결과마다 '추가' 또는 '등록됨(· 자동 꺼짐)'이 붙고, '추가'가 `POST /channels {handle: UC…, handle_name}`로 등록한다(자동 수집 켜짐, 첫 확인은 기준선만). 없는 채널 404, 이미 있으면 409.
 - 새 채널은 첫 확인 때 지금 피드를 '본 것'으로만 기록한다(백필 방지). 채널별 수집 길이 하한은 `min_duration`(기본 180초)이다.
 - **수동 큐 등록은 같은 채널에 지난번 넣은 캡처·증류 설정을 기본값으로 따른다**(`db.last_queue_prefs_for_channel`): 캡처는 최근 큐 항목의 명시값, 증류는 `items.distill` → 큐 값 → 모니터 채널 기본 순, 이력이 없으면 둘 다 켜짐. `/queue/preview`가 `prefs`로 내려주고, `/queue/items` POST도 값이 없으면 서버가 같은 규칙으로 채운다.
 
@@ -273,7 +273,7 @@ YouTube 영상을 전사(whisper.cpp)하고 한국어로 요약·캡처해 서�
   - **키 스크롤은 막지만 말고 팝업 본문으로 돌린다**(2026-12-08, yt): 포커스가 팝업 밖(보통 body — 본문 글자를 눌러도 포커스는 body다)이거나 팝업 안의 스크롤 영역 밖(머리줄 버튼)이면 ↑↓·PageUp/Down·Space·Home/End를 막고 `popupScroller`가 고른 영역을 직접 움직인다 — 마우스가 올라간 스크롤 영역(몰입형은 캡처 열·본문 중 그쪽), 없으면 맨 위 팝업에서 가장 긴 영역. 화살표는 즉시 이동(부드럽게 하면 꾹 누를 때 끊긴다), 버튼 위 Space는 버튼 누르기로 둔다. 캡처 확대 창은 ←→만. 막기만 하던 때는 요약 창에서 이 키들이 전혀 먹지 않았다. wm·sa·td·xw는 아직 막기만 하는 옛 코드다.
 - **원격 접근**: 공용 본문 글꼴 경로 `/reader-fonts/`는 원격 허용(`yt_web._restrict_remote_access`)에 있어야 한다 — 빠지면 폰에서 모든 글꼴이 대체 글꼴로 보인다. 글꼴 검증은 Tailscale 주소로도 200을 확인한다.
 - **설정 팝업은 3탭**: [모델](선택기 + 큐 현황) [채널] [각주 제외]. 마지막 탭은 localStorage `ytSettingsTab`(PC·모바일 공유). 프롬프트 팝업은 [요약 프롬프트][Grok 문체 보정] 2탭.
-- **채널 탭**은 PC·모바일 공용 `static/js/channel-list.js`(`YS.channelList.mount`)가 그린다. 줄마다 로고(`/channels/logo/<UC…>`, `res/channel_logos/`에 30일 캐시), 이름·길이 뱃지, @핸들·처리 편수·마지막 처리일. 스위치 순서는 **자동 > 캡처 > 증류**, 자동이 꺼진 채널은 흐리게. 검색칸은 이름·@핸들·채널 ID를 낱말 AND로 거른다. '마지막 확인 시각'은 보이지 않는다.
+- **채널 탭**은 PC·모바일 공용 `static/js/channel-list.js`(`YS.channelList.mount`)가 그린다. 줄마다 로고(`/channels/logo/<UC…>`, `res/channel_logos/`에 30일 캐시 — **누르면 YouTube 채널 페이지가 새 탭으로 열린다**, @핸들이 있으면 `/@핸들`, 2026-12-13 사용자 지시. 찾기 결과의 로고도 같다), 이름·길이 뱃지, @핸들·처리 편수·마지막 처리일. 스위치 순서는 **자동 > 캡처 > 증류**, 자동이 꺼진 채널은 흐리게. 검색칸은 이름·@핸들·채널 ID를 낱말 AND로 거른다. '마지막 확인 시각'은 보이지 않는다.
 
 ### 요약 뷰어
 
