@@ -294,6 +294,34 @@ def _looks_collapsed(json_path: str) -> tuple[bool, str]:
     return False, ""
 
 
+def resolve_language(job_id: str, audio_path: str, language: str, total: float, threads: str) -> str:
+    """'auto'면 본문 표본 감지 + 제작자 선언 언어로 정한다(잡에 캐시). 못 정하면 'auto' 그대로.
+
+    whisper와 Cohere 칸이 같이 쓴다 — Cohere는 언어를 안 주면 영어로 받아 적어서 여기 결과가 필요하다."""
+    if language != "auto":
+        return language
+    q = yt_core.jobs[job_id]["queue"]
+    cached = yt_core.jobs.get(job_id, {}).get("resolved_language")
+    if cached:                       # 붕괴 재전사 등 같은 오디오를 다시 돌릴 때
+        return cached
+    detected, p = _detect_language(audio_path, total, threads)
+    declared = yt_core.jobs.get(job_id, {}).get("declared_language") or ""
+    chosen, alt = _choose_language(detected, p, declared)
+    if chosen:
+        yt_core.jobs.setdefault(job_id, {})["resolved_language"] = chosen
+        yt_core.jobs[job_id]["alt_language"] = alt
+        how = ("제작자 선언 언어 우선(표본 %s %.0f%%)" % (detected, p * 100)
+               if chosen == declared and detected and chosen != detected
+               else "본문 표본 기준")
+        q.put(f"언어 감지: {chosen} — {how}")
+        log.info("language detected: %s (p=%.2f, declared=%s, alt=%s) %s",
+                 chosen, p, declared or "-", alt or "-", os.path.basename(audio_path))
+        return chosen
+    if detected:
+        log.info("language probe inconclusive: %s (p=%.2f) — auto 유지", detected, p)
+    return language
+
+
 def _run_whisper(job_id: str, audio_path: str, language: str,
                  threads: str, total: float, max_context: int | None = None,
                  *, offset_ms: int | None = None, duration_ms: int | None = None,
@@ -303,26 +331,7 @@ def _run_whisper(job_id: str, audio_path: str, language: str,
     q    = yt_core.jobs[job_id]["queue"]
     stop = yt_core.jobs[job_id]["stop_event"]
 
-    if language == "auto":
-        cached = yt_core.jobs.get(job_id, {}).get("resolved_language")
-        if cached:                       # 붕괴 재전사 등 같은 오디오를 다시 돌릴 때
-            language = cached
-        else:
-            detected, p = _detect_language(audio_path, total, threads)
-            declared = yt_core.jobs.get(job_id, {}).get("declared_language") or ""
-            chosen, alt = _choose_language(detected, p, declared)
-            if chosen:
-                language = chosen
-                yt_core.jobs.setdefault(job_id, {})["resolved_language"] = chosen
-                yt_core.jobs[job_id]["alt_language"] = alt
-                how = ("제작자 선언 언어 우선(표본 %s %.0f%%)" % (detected, p * 100)
-                       if chosen == declared and detected and chosen != detected
-                       else "본문 표본 기준")
-                q.put(f"언어 감지: {chosen} — {how}")
-                log.info("language detected: %s (p=%.2f, declared=%s, alt=%s) %s",
-                         chosen, p, declared or "-", alt or "-", os.path.basename(audio_path))
-            elif detected:
-                log.info("language probe inconclusive: %s (p=%.2f) — auto 유지", detected, p)
+    language = resolve_language(job_id, audio_path, language, total, threads)
 
     # 동시 전사 제한: 슬롯을 못 얻으면 대기 안내 후 블로킹 획득.
     if not yt_core._transcribe_sem.acquire(blocking=False):

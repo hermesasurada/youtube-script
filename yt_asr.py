@@ -4,7 +4,8 @@
 yt 설정창에 붙여줘. 내가 골라 쓸게. 60분 이상 영상은 자동으로 gemini 무료를 사용하지 않고 다음 슬롯을 사용."
 
 - 슬롯 값은 카탈로그 전사 목록의 값 '제공사/등급/모델'(`llm_catalog.transcribe_value`)이다.
-  예: local/macmini/whisper-large-v3, gemini/free/gemini-transcribe-1, gemini/paid/gemini-transcribe-1.
+  예: local/macmini/whisper-large-v3, gemini/free/gemini-transcribe-1, gemini/paid/gemini-transcribe-1,
+  local/macmini/cohere-transcribe-2.0(2026-12-13 추가 — 아래 Cohere 실행기).
 - 순번은 우선순위다(요약 슬롯처럼 돌려 쓰지 않는다): 1번이 먼저 하고, 실패하거나 건너뛰면 다음 칸이 받는다.
 - 60분(FREE_MAX_SEC) 이상 영상은 Gemini 무료 칸을 건너뛴다 — 무료 티어는 분당 입력 10만 토큰이라
   초당 25토큰인 오디오는 66분이 넘으면 한 요청에 못 들어간다.
@@ -20,6 +21,7 @@ import json
 import logging
 import os
 import re
+import subprocess
 import time
 import urllib.error
 import urllib.request
@@ -203,6 +205,8 @@ def kind_of(value: str) -> str:
         return "whisper"
     if provider == "gemini" and key.startswith("gemini-transcribe"):
         return "gemini"
+    if provider == "local" and key.startswith("cohere-transcribe"):
+        return "cohere"
     return ""
 
 
@@ -486,3 +490,129 @@ def _gemini_once(job_id: str, audio_path: str, value: str, *, title: str | None 
         log.info("gemini transcribe ok: %s %s %.0fs words=%d langs=%s vocab=%d", value,
                  os.path.basename(audio_path), time.time() - t0, len(words), top, len(vocab))
         return 0, ""
+
+
+# ── Cohere Transcribe 실행기(맥미니 mlx-audio, 2026-12-13 사용자 지시) ─────────────────────────
+# whisper-cli처럼 작업마다 `cohere_transcribe.py`를 mlx-audio venv 파이썬으로 실행하고 끝나면 종료한다(상주 서버 없음).
+# 언어를 꼭 지정해야 한다(안 주면 영어로 받아 적는다) — whisper 경로와 같은 표본 감지 결과를 넘기고, Cohere가
+# 모르는 언어면 auto. 섞인 영상에서는 지정 언어가 아닌 쪽 문장을 통째로 빠뜨리는 일이 있다(VERDICTS §7 12-13).
+COHERE_PYTHON = os.path.expanduser(os.environ.get("COHERE_PYTHON", "~/.hermes/venvs/mlx-audio/bin/python"))
+COHERE_MODEL = os.path.expanduser(os.environ.get("COHERE_MODEL", "~/models/mlx-community/cohere-transcribe-2.0-bf16"))
+COHERE_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cohere_transcribe.py")
+COHERE_TIMEOUT = int(os.environ.get("COHERE_TIMEOUT", "3600"))
+COHERE_LANGS = {"ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh"}
+
+
+def cohere_language(*candidates: str) -> str:
+    """앞에서부터 Cohere가 아는 첫 언어. 없으면 'auto'."""
+    for v in candidates:
+        if v in COHERE_LANGS:
+            return v
+    return "auto"
+
+
+def cohere_segments(raw: dict) -> list[dict]:
+    """Cohere 출력(약 30초 구간 + 단어 시각) → whisper JSON의 transcription 항목들.
+
+    단어를 공백으로 이어 문장 끝·1.5초 넘는 쉼·15초에서 끊는다(Gemini 변환과 같은 기준). 단어 시각이 없는 구간은
+    구간 글을 통째로 그 구간 시각에 둔다. 빈 구간(음악 등)은 버린다."""
+    segs = []
+    for block in raw.get("segments") or []:
+        words = [w for w in block.get("words") or []
+                 if isinstance(w, dict) and str(w.get("word") or "").strip() and isinstance(w.get("start"), (int, float))]
+        if not words:
+            text = str(block.get("text") or "").strip()
+            if text:
+                t0 = float(block.get("start") or 0)
+                segs.append({"text": " " + text, "offsets": {"from": int(round(t0 * 1000)),
+                                                              "to": int(round(float(block.get("end") or t0) * 1000))}})
+            continue
+        cur = None
+        for w in words:
+            t0 = float(w["start"])
+            t1 = float(w["end"]) if isinstance(w.get("end"), (int, float)) else t0
+            word = str(w["word"]).strip()
+            if cur and (t0 - cur["t1"] > _SEG_GAP_SEC or t1 - cur["t0"] > _SEG_MAX_SEC):
+                segs.append(cur)
+                cur = None
+            if cur is None:
+                cur = {"words": [word], "t0": t0, "t1": t1}
+            else:
+                cur["words"].append(word)
+                cur["t1"] = max(cur["t1"], t1)
+            if _SENT_END.search(word):
+                segs.append(cur)
+                cur = None
+        if cur:
+            segs.append(cur)
+    out = []
+    for c in segs:
+        if "words" in c:
+            out.append({"text": " " + " ".join(c["words"]),
+                        "offsets": {"from": int(round(c["t0"] * 1000)), "to": int(round(c["t1"] * 1000))}})
+        else:
+            out.append(c)
+    return out
+
+
+def run_cohere(job_id: str, audio_path: str, value: str, language: str) -> tuple[int, str]:
+    """Cohere 칸 하나 → `<audio>.json`(whisper 모양). (0, '') 성공 / (1, 사유) 실패.
+
+    whisper와 같은 전사 세마포어를 잡는다(같은 GPU). 중지 버튼이면 프로세스를 죽인다."""
+    import yt_core
+    q = yt_core.jobs[job_id]["queue"]
+    stop = yt_core.jobs[job_id]["stop_event"]
+    for path, what in ((COHERE_PYTHON, "mlx-audio 파이썬"), (COHERE_MODEL, "모델 폴더"), (COHERE_SCRIPT, "실행 스크립트")):
+        if not os.path.exists(path):
+            return 1, f"Cohere {what} 없음({path})"
+    lang = cohere_language(language)
+    raw_path, log_path = audio_path + ".cohere.json", audio_path + ".cohere.log"
+    if not yt_core._transcribe_sem.acquire(blocking=False):
+        q.put("다른 전사가 진행 중입니다 — 대기열에서 대기...")
+        yt_core._transcribe_sem.acquire()
+    try:
+        if stop.is_set():
+            return 1, "중지됨"
+        q.put(f"{label_of(value)} 전사 시작(언어 {lang})…")
+        t0 = time.time()
+        with open(log_path, "w", encoding="utf-8") as logf:
+            proc = subprocess.Popen([COHERE_PYTHON, "-I", COHERE_SCRIPT, audio_path, raw_path, lang, COHERE_MODEL],
+                                    stdout=logf, stderr=subprocess.STDOUT)
+            yt_core.jobs[job_id]["proc"] = proc
+            while proc.poll() is None:
+                if stop.wait(1):
+                    proc.kill()
+                    proc.wait()
+                    return 1, "중지됨"
+                if time.time() - t0 > COHERE_TIMEOUT:
+                    proc.kill()
+                    proc.wait()
+                    return 1, f"시간 초과({COHERE_TIMEOUT}초)"
+        yt_core.jobs[job_id]["proc"] = None
+        try:
+            with open(log_path, encoding="utf-8", errors="replace") as fh:
+                tail = [l.strip() for l in fh.read().splitlines() if l.strip()]
+        except OSError:
+            tail = []
+        if proc.returncode != 0 or not os.path.exists(raw_path):
+            return 1, f"종료 코드 {proc.returncode}: {(tail[-1] if tail else '')[:300]}"
+        with open(raw_path, encoding="utf-8") as fh:
+            raw = json.load(fh)
+        segs = cohere_segments(raw)
+        if not segs:
+            return 1, "빈 결과"
+        with open(audio_path + ".json", "w", encoding="utf-8") as fh:
+            json.dump({"transcription": segs, "transcriber": value, "language": lang}, fh, ensure_ascii=False)
+        q.put(f"{label_of(value)} 완료: {time.time() - t0:.0f}초(모델 적재 {raw.get('load_sec')}초), "
+              f"{len(raw.get('text') or '')}자")
+        log.info("cohere transcribe ok: %s %s lang=%s %.0fs chars=%d", value, os.path.basename(audio_path), lang,
+                 time.time() - t0, len(raw.get("text") or ""))
+        return 0, ""
+    finally:
+        yt_core.jobs[job_id]["proc"] = None
+        yt_core._transcribe_sem.release()
+        for p in (raw_path, log_path):
+            try:
+                os.remove(p)
+            except OSError:
+                pass

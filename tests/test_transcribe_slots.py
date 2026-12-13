@@ -239,3 +239,88 @@ def test_interaction_sends_vocabulary_only_when_present(monkeypatch):
     cfg = [b["generation_config"]["transcription_config"] for b in sent]
     assert cfg[0]["custom_vocabulary"] == ["SpaceX"] and cfg[0]["mode"]["type"] == "verbatim"
     assert "custom_vocabulary" not in cfg[1]
+
+
+# ── Cohere 칸(2026-12-13) ──────────────────────────────────────────────
+COHERE = "local/macmini/cohere-transcribe-2.0"
+
+
+def test_cohere_slot_is_runnable_and_selectable():
+    assert yt_asr.kind_of(COHERE) == "cohere"
+    assert yt_asr.plan([COHERE, WHISPER], 7200)[0] == [COHERE, WHISPER]   # 60분 규칙은 Gemini 무료만
+    assert yt_asr.is_valid([COHERE, WHISPER], existing=[COHERE])
+
+
+def test_cohere_language_falls_back_to_auto():
+    assert yt_asr.cohere_language("ko") == "ko"
+    assert yt_asr.cohere_language("auto", "en") == "en"      # 감지 실패면 제작자 선언 언어
+    assert yt_asr.cohere_language("ru", "") == "auto"       # Cohere가 모르는 언어
+    assert yt_asr.cohere_language("", "") == "auto"
+
+
+def test_cohere_segments_cut_and_skip_music():
+    raw = {"segments": [
+        {"start": 0, "end": 30, "text": "", "words": []},                       # 음악 구간
+        {"start": 30, "end": 60, "text": "안녕하세요. 오늘은 SpaceX 얘기",
+         "words": [{"word": "안녕하세요.", "start": 30.1, "end": 30.9},
+                   {"word": "오늘은", "start": 31.0, "end": 31.4},
+                   {"word": "SpaceX", "start": 34.0, "end": 34.6},           # 1.5초 넘는 쉼 → 새 줄
+                   {"word": "얘기", "start": 34.6, "end": 35.0}]},
+        {"start": 60, "end": 90, "text": "시각 없는 구간", "words": []}]}
+    segs = yt_asr.cohere_segments(raw)
+    assert [s["text"] for s in segs] == [" 안녕하세요.", " 오늘은", " SpaceX 얘기", " 시각 없는 구간"]
+    assert segs[0]["offsets"] == {"from": 30100, "to": 30900}
+    assert segs[3]["offsets"]["from"] == 60000
+
+
+def test_run_cohere_writes_whisper_json_and_cleans_up(tmp_path, monkeypatch):
+    import sys
+    jid, audio = _job(tmp_path)
+    fake = tmp_path / "fake_cohere.py"
+    fake.write_text(
+        "import json,sys\n"
+        "a,out,lang,model=sys.argv[1:]\n"
+        "json.dump({'text':'하나. 둘','language':lang,'load_sec':0.1,'segments':[{'start':0,'end':5,'text':'하나. 둘',"
+        "'words':[{'word':'하나.','start':0.0,'end':0.5},{'word':'둘','start':0.6,'end':1.0}]}]},open(out,'w'))\n")
+    monkeypatch.setattr(yt_asr, "COHERE_PYTHON", sys.executable)
+    monkeypatch.setattr(yt_asr, "COHERE_SCRIPT", str(fake))
+    monkeypatch.setattr(yt_asr, "COHERE_MODEL", str(tmp_path))
+    assert yt_asr.run_cohere(jid, audio, COHERE, "ko") == (0, "")
+    data = json.load(open(audio + ".json", encoding="utf-8"))
+    assert data["transcriber"] == COHERE and data["language"] == "ko"
+    assert [s["text"] for s in data["transcription"]] == [" 하나.", " 둘"]
+    assert not any(p.name.startswith("a.mp3.cohere") for p in tmp_path.iterdir())
+    assert "하나. 둘" in yt_transcribe._parse_transcript(audio + ".json").replace("\n", " ")
+
+
+def test_run_cohere_failure_reports_reason(tmp_path, monkeypatch):
+    import sys
+    jid, audio = _job(tmp_path)
+    fake = tmp_path / "boom.py"
+    fake.write_text("import sys\nprint('ValueError: Unsupported language: xx')\nsys.exit(1)\n")
+    monkeypatch.setattr(yt_asr, "COHERE_PYTHON", sys.executable)
+    monkeypatch.setattr(yt_asr, "COHERE_SCRIPT", str(fake))
+    monkeypatch.setattr(yt_asr, "COHERE_MODEL", str(tmp_path))
+    rc, reason = yt_asr.run_cohere(jid, audio, COHERE, "ko")
+    assert rc == 1 and "Unsupported language" in reason
+    monkeypatch.setattr(yt_asr, "COHERE_MODEL", str(tmp_path / "missing"))
+    assert "모델 폴더 없음" in yt_asr.run_cohere(jid, audio, COHERE, "ko")[1]
+
+
+def test_slot_loop_passes_resolved_language_to_cohere(tmp_path, monkeypatch):
+    jid, audio = _job(tmp_path)
+    yt_core.jobs[jid]["declared_language"] = "en"
+    monkeypatch.setattr(db, "get_transcribe_slots", lambda: [COHERE, WHISPER])
+    monkeypatch.setattr(yt_core, "get_file_duration", lambda p: 600.0)
+    monkeypatch.setattr(yt_transcribe, "resolve_language", lambda j, a, lang, total, thr: "ko")
+    got = []
+
+    def fake(j, a, v, language):
+        got.append((v, language))
+        with open(a + ".json", "w") as fh:
+            json.dump({"transcription": [{"text": " 내용 " * 400, "offsets": {"from": 0, "to": 1000}}]}, fh)
+        return 0, ""
+    monkeypatch.setattr(yt_asr, "run_cohere", fake)
+    monkeypatch.setattr(yt_jobs, "_whisper_pass", lambda *a: (_ for _ in ()).throw(AssertionError("whisper 안 돔")))
+    assert yt_jobs._transcribe_with_slots(jid, audio, "auto", "4", 600.0) == 0
+    assert got == [(COHERE, "ko")] and yt_core.jobs[jid]["transcriber"] == COHERE

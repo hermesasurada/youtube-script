@@ -258,7 +258,7 @@ def _transcribe_with_slots(job_id: str, audio_path: str, lang: str, thr: str, to
     """설정창 전사 슬롯 순서대로 전사한다(2026-12-11 사용자 지시). 성공한 칸에서 멈추고 rc를 돌려준다.
 
     순번은 우선순위 — 1번이 먼저, 실패하면 다음 칸. 60분 이상 영상은 Gemini 무료 칸을 건너뛴다(yt_asr.plan).
-    Gemini 결과는 whisper JSON 모양으로 같은 자리(<오디오>.json)에 쓰여 뒤 단계가 그대로 탄다."""
+    Gemini·Cohere 결과는 whisper JSON 모양으로 같은 자리(<오디오>.json)에 쓰여 뒤 단계가 그대로 탄다."""
     q = yt_core.jobs[job_id]["queue"]
     stop = yt_core.jobs[job_id]["stop_event"]
     slots = yt_core.jobs[job_id].get("transcribe_slots")     # /start에서 이 잡만 지정한 슬롯(있으면 우선)
@@ -278,12 +278,18 @@ def _transcribe_with_slots(job_id: str, audio_path: str, lang: str, thr: str, to
             break
         nxt = order[i + 1] if i + 1 < len(order) else None
         yt_core.jobs[job_id]["transcriber"] = value
-        if yt_asr.kind_of(value) == "whisper":
+        kind = yt_asr.kind_of(value)
+        if kind == "whisper":
             rc = _whisper_pass(job_id, audio_path, lang, thr, total)
             reason = "" if rc == 0 else (yt_core.jobs[job_id].get("last_log") or f"종료 코드 {rc}")
         else:
-            title = (yt_core.jobs[job_id].get("meta") or {}).get("title")
-            rc, reason = yt_asr.run_gemini(job_id, audio_path, value, title=title)
+            if kind == "cohere":
+                language = yt_transcribe.resolve_language(job_id, audio_path, lang, total, thr)
+                rc, reason = yt_asr.run_cohere(job_id, audio_path, value, yt_asr.cohere_language(
+                    language, yt_core.jobs[job_id].get("declared_language") or ""))
+            else:
+                title = (yt_core.jobs[job_id].get("meta") or {}).get("title")
+                rc, reason = yt_asr.run_gemini(job_id, audio_path, value, title=title)
             if rc == 0:
                 collapsed, detail = yt_transcribe._looks_collapsed(json_path)
                 if collapsed:
