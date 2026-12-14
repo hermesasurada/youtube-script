@@ -2150,6 +2150,114 @@
     return { html: body.outerHTML, text, title };
   }
 
+  /* ── X 아티클용 복사(2026-12-14 사용자 지시) ──
+     X 아티클 편집기는 제목 칸이 따로 있고, 본문은 소제목·굵게·기울임·취소선·링크·평평한 목록·인용만 받는다
+     (표·중첩 목록·코드 블록·구분선 없음). 본문은 블로그 발행과 같다(_summaryBodyDom: 메타·한눈 요약·목차·캡처
+     이미지 제외, 소제목 번호·시각 제거). 서식은 그 범위로 줄이고 class·style은 모두 뗀다 — 표는 행마다 한 줄
+     불릿, 중첩 목록은 '– ' 줄로 펴고, 소제목은 단계 없이 h2 하나로 둔다. 제목은 맨 앞 h1 한 줄로 넣어 제목 칸으로
+     옮겨 쓰게 하고, 원제·원본 영상 링크는 맨 끝에 둔다. 반환 {html, text}(text는 서식 없는 편집기용). */
+  function mdToXArticle(md, opts = {}) {
+    const { root, title, url } = _summaryBodyDom(md);
+    root.querySelectorAll('.sec-edit-btn, .sec-edit-box, script, style, hr').forEach(el => el.remove());
+    const cw = document.createTreeWalker(root, 128);           // 전사 모델 표시 같은 주석 마커(NodeFilter.SHOW_COMMENT)
+    const comments = [];
+    while (cw.nextNode()) comments.push(cw.currentNode);
+    comments.forEach(c => c.remove());
+    _stripTermNoteWords(root);
+    _koreanizePeople(root, opts.people, false);                // 한글 표기를 고른 인물은 여기도 한글로
+    const mk = (tag, txt) => { const n = document.createElement(tag); if (txt != null) n.textContent = txt; return n; };
+    const retag = (el, tag) => { const n = mk(tag); while (el.firstChild) n.appendChild(el.firstChild); el.replaceWith(n); return n; };
+    const unwrap = el => el.replaceWith(...el.childNodes);
+
+    root.querySelectorAll('table').forEach(t => {
+      const rows = [...t.querySelectorAll('tr')].map(tr => [...tr.children].map(c => c.textContent.trim()));
+      const head = t.querySelector('thead tr') || (t.rows[0] && !t.rows[0].querySelector('td') ? t.rows[0] : null);
+      const keys = head ? [...head.children].map(c => c.textContent.trim()) : null;
+      const ul = mk('ul');
+      rows.slice(head ? 1 : 0).forEach(cells => {
+        const parts = cells.map((v, i) => (keys && keys[i] && i ? `${keys[i]}: ${v}` : v)).filter(v => v.trim());
+        if (parts.length) ul.appendChild(mk('li', parts.join(' · ')));
+      });
+      t.replaceWith(ul);
+    });
+    // 중첩 목록 → 부모 항목 바로 뒤의 '– ' 항목(안쪽부터 펴야 여러 단계도 한 줄씩 남는다)
+    [...root.querySelectorAll('li ul, li ol')].reverse().forEach(sub => {
+      const li = sub.closest('li');
+      let at = li;
+      [...sub.children].forEach(item => {
+        const n = mk('li');
+        n.append('– ', ...item.childNodes);
+        at.after(n); at = n;
+      });
+      sub.remove();
+    });
+    root.querySelectorAll('h1,h3,h4,h5,h6').forEach(h => retag(h, 'h2'));
+    root.querySelectorAll('pre').forEach(p => { p.replaceWith(mk('p', p.textContent.trim())); });
+    root.querySelectorAll('sup.term-mark').forEach(m => m.replaceWith('*'));
+    root.querySelectorAll('a').forEach(a => {
+      let u = null;
+      try { u = new URL(a.getAttribute('href') || '', location.href); } catch (e) { /* 깨진 주소 */ }
+      if (!u || !/^https?:$/.test(u.protocol) || u.origin === location.origin) unwrap(a);   // 내 서버 주소는 밖에서 안 열린다
+    });
+    root.querySelectorAll('span, div, sup, sub, code, mark, u, small, font').forEach(unwrap);
+    root.querySelectorAll('*').forEach(el => {
+      [...el.attributes].forEach(a => { if (!(el.tagName === 'A' && a.name === 'href')) el.removeAttribute(a.name); });
+    });
+
+    const body = document.createElement('div');
+    const head = String(opts.translatedTitle || '').trim() || title;
+    if (head) body.appendChild(mk('h1', head));
+    body.appendChild(root);
+    if (title && head !== title) body.appendChild(mk('p', `원제 : ${title}`));
+    if (url) {
+      const p = mk('p', '원본 영상: ');
+      const a = mk('a', url); a.setAttribute('href', url);
+      p.appendChild(a);
+      body.appendChild(p);
+    }
+    // 서식 없는 대체본 — 블록마다 한 줄, 문단 사이는 빈 줄, 목록은 '• '
+    const lines = [];
+    body.querySelectorAll('h1,h2,p,li,blockquote').forEach(el => {
+      if (el.parentElement.closest('li,blockquote')) return;   // 안쪽 블록은 바깥에서 한 번에
+      const t = el.textContent.replace(/\s+/g, ' ').trim();
+      if (!t) return;
+      if (el.tagName === 'LI') {
+        const bullet = t.startsWith('– ') ? '  ' + t : '• ' + t;
+        const prevLi = el.previousElementSibling && el.previousElementSibling.tagName === 'LI';
+        if (prevLi && lines.length) lines[lines.length - 1] += '\n' + bullet; else lines.push(bullet);
+      } else {
+        lines.push(el.tagName === 'BLOCKQUOTE' ? '> ' + t : t);
+      }
+    });
+    return { html: body.innerHTML.replace(/>\s*\n\s*</g, '>\n<'), text: lines.join('\n\n') };
+  }
+
+  /* 서식 있는 본문(html)과 평문(text)을 함께 클립보드에 싣는다. copy 이벤트 방식을 먼저 쓴다 —
+     Tailscale http처럼 보안 문맥이 아니어도 되고 동기라 클릭 직후 사용자 동작이 살아 있다. */
+  async function copyRich(html, text) {
+    let done = false;
+    const onCopy = e => {
+      e.clipboardData.setData('text/html', html);
+      e.clipboardData.setData('text/plain', text);
+      e.preventDefault();
+      done = true;
+    };
+    document.addEventListener('copy', onCopy, true);
+    try { document.execCommand('copy'); } catch (e) { /* 아래 방식으로 */ }
+    document.removeEventListener('copy', onCopy, true);
+    if (done) return true;
+    if (navigator.clipboard && window.isSecureContext && global.ClipboardItem) {
+      try {
+        await navigator.clipboard.write([new ClipboardItem({
+          'text/html': new Blob([html], { type: 'text/html' }),
+          'text/plain': new Blob([text], { type: 'text/plain' }),
+        })]);
+        return true;
+      } catch (e) { /* 실패 */ }
+    }
+    return false;
+  }
+
   /* 외국어 제목이면 렌더된 본문의 H1을 '번역 제목 + 원문(작고 연하게)' 2단으로 바꾼다.
      원문은 지우지 않고 아래에 남겨, 검색·대조가 되게 한다. */
   function applyTitleTranslation(rootEl, titleKo) {
@@ -2782,6 +2890,8 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
     renderMarkdown,
     normalizeModelLabel,
     mdToBloggerHtml,
+    mdToXArticle,
+    copyRich,
     buildSummaryHtmlFile,
     exportSummaryFile,
     blogPeople,

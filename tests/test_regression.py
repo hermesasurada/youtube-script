@@ -2987,6 +2987,21 @@ def test_summary_html_file_export_is_wired_on_both_surfaces():
     assert "async function exportSummaryHtmlM(" in _read_src(root, "templates/mobile.html")
 
 
+def test_summary_x_article_copy_is_wired():
+    """X 아티클용 복사(2026-12-14) — PC 요약 하단 좌측 버튼, 블로그와 같은 본문을 X가 받는 서식으로만."""
+    root = os.path.dirname(os.path.abspath(app.__file__))
+    common = open(os.path.join(root, "static/js/common.js"), encoding="utf-8").read()
+    assert "    mdToXArticle,\n    copyRich,\n" in common
+    body = common[common.index("function mdToXArticle("):common.index("async function copyRich(")]
+    assert "_summaryBodyDom(md)" in body and "_koreanizePeople(root, opts.people, false)" in body
+    assert "termNotesToTips" not in body
+    assert "'text/html'" in common[common.index("async function copyRich("):]
+    pc_html = open(os.path.join(root, "templates/index.html"), encoding="utf-8").read()
+    foot = pc_html[pc_html.index('id="sum-panel-footer"'):pc_html.index('class="sum-footer-spacer"')]
+    assert 'onclick="copySummaryForX(this)"' in foot                 # 하단 좌측(여백 앞)
+    assert "async function copySummaryForX(" in _read_src(root, "static/js/index.js")
+
+
 def test_term_tips_are_screen_only():
     """요약 팝업은 각주 대신 용어 툴팁(2026-12-07) — 블로그 발행·HTML 파일은 기존 각주 묶음 유지."""
     project = os.path.dirname(os.path.dirname(__file__))
