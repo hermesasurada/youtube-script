@@ -2,13 +2,16 @@
 
 2026-11-16 리팩토링 2단계에서 app.py에서 옮겨 왔다(동작 변경 없음).
 """
+import io
 import os
 import re
+import time
 import db
 import keyframe_report
 import original_video
-from flask import request, send_file
+from flask import Response, request, send_file
 from yt_web import app
+import yt_blog
 import yt_core
 import yt_models
 import yt_summary
@@ -30,6 +33,66 @@ def serve_thumbnail(yt_id: str):
     if not os.path.isfile(p):
         return yt_core._json({"error": "없음"}, 404)
     return send_file(p, mimetype="image/jpeg", max_age=31536000)
+
+
+def _x_cover(data: bytes, y: int = 50) -> bytes:
+    """썸네일 → X 아티클 표지 비율(가로 5 : 세로 2)로 잘라 JPEG로. 16:9 썸네일은 세로의 29%가 잘린다.
+    y = 자르는 띠의 세로 위치(0 = 맨 위, 50 = 가운데, 100 = 맨 아래 — CSS object-position과 같은 뜻)."""
+    from PIL import Image
+    im = Image.open(io.BytesIO(data)).convert("RGB")
+    w, h = im.size
+    th = round(w * 2 / 5)
+    if th <= h:
+        top = round((h - th) * max(0, min(100, y)) / 100)
+        im = im.crop((0, top, w, top + th))
+    else:                               # 5:2보다 납작한 그림은 좌우를 자른다
+        tw = round(h * 5 / 2)
+        left = (w - tw) // 2
+        im = im.crop((left, 0, left + tw, h))
+    out = io.BytesIO()
+    im.save(out, "JPEG", quality=92)
+    return out.getvalue()
+
+
+_X_COVER_SRC: dict[str, tuple[float, bytes]] = {}    # 방금 받은 원본 몇 장 — 미리보기·위치 조정·저장이 유튜브를 다시 부르지 않게
+
+
+def _x_cover_source(yt_id: str) -> bytes | None:
+    hit = _X_COVER_SRC.get(yt_id)
+    if hit and time.time() - hit[0] < 600:
+        return hit[1]
+    data = yt_blog._blog_thumb_bytes(yt_id)
+    if data:
+        _X_COVER_SRC[yt_id] = (time.time(), data)
+        for old in sorted(_X_COVER_SRC, key=lambda k: _X_COVER_SRC[k][0])[:-4]:
+            _X_COVER_SRC.pop(old, None)
+    return data
+
+
+@app.route("/x-cover/<int:item_id>.jpg")
+def serve_x_cover(item_id: int):
+    """X 아티클 표지 이미지(2026-12-14 사용자 지시 'yt 요약으로 아티클 쓸 때 썸네일로 쓸 이미지도 필요') —
+    요약 하단 'X 표지' 버튼이 받는다. 블로그 썸네일과 같은 그림(고해상도 maxresdefault 우선, 없으면 카드 사본
+    — `yt_blog._blog_thumb_bytes`)을 X가 권하는 5:2로 자른다. `?y=0~100`은 자르는 세로 위치(기본 가운데),
+    `?full=1`은 자르지 않은 원본(PC 미리보기가 위치를 고를 때 쓴다). 만든 그림은 저장하지 않는다."""
+    item = db.get_history_item(item_id) or {}
+    yt_id = item.get("yt_id") or original_video.youtube_id(item.get("webpage_url") or "") or ""
+    data = _x_cover_source(yt_id) if yt_id else None
+    if not data:
+        return Response("이 영상의 썸네일을 찾지 못했습니다", status=404, mimetype="text/plain; charset=utf-8")
+    if request.args.get("full") != "1":
+        try:
+            y = int(request.args.get("y", 50))
+        except ValueError:
+            y = 50
+        try:
+            data = _x_cover(data, y)
+        except Exception as e:  # noqa: BLE001 — 깨진 그림
+            log.warning("x-cover failed %s: %s", yt_id, e)
+            return Response("썸네일을 표지 비율로 만들지 못했습니다", status=500, mimetype="text/plain; charset=utf-8")
+    resp = Response(data, mimetype="image/jpeg")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @app.route("/sframe/<path:rel>")

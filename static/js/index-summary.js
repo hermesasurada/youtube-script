@@ -238,6 +238,73 @@ async function copySummaryForX(btn) {
   setTimeout(() => { label.textContent = orig; if (btn) btn.style.color = ''; }, 1800);
 }
 
+/* X 아티클 표지 이미지(2026-12-14 사용자 지시 '썸네일로 쓸 이미지도 필요') — 영상 썸네일을 X가 권하는 5:2로 잘라 받는다.
+   썸네일마다 얼굴·글자 위치가 달라 가운데만 자르면 잘리므로, 버튼 위 작은 창에서 미리보기를 보며 자르는 위치를
+   위아래로 옮긴 뒤(슬라이더 또는 그림 끌기) 저장한다. 미리보기는 원본(?full=1)을 CSS로 잘라 보이고, 저장할 때만
+   서버가 같은 위치(?y=)로 자른다(/x-cover/<글 번호>.jpg). */
+let _xcPop = null;
+function _closeXCover() { if (_xcPop) { _xcPop.remove(); _xcPop = null; } }
+function openXCover(btn) {
+  if (_xcPop) { _closeXCover(); return; }
+  if (!_summaryItemId) return;
+  const id = _summaryItemId;
+  const pop = _xcPop = document.createElement('div');
+  pop.className = 'xc-pop';
+  pop.setAttribute('role', 'dialog');
+  pop.setAttribute('aria-label', 'X 아티클 표지 이미지');
+  pop.innerHTML = `
+    <div class="xc-frame"><img alt="" draggable="false"><span class="xc-state">불러오는 중…</span></div>
+    <div class="xc-row"><span>위</span><input type="range" min="0" max="100" value="50" aria-label="자르는 위치"><span>아래</span></div>
+    <div class="xc-foot"><span class="xc-hint">그림을 위아래로 끌어 자를 위치를 고르세요</span>
+      <button type="button" class="sum-action-btn xc-save" disabled>저장</button></div>`;
+  document.body.appendChild(pop);
+  const r = btn.getBoundingClientRect();
+  pop.style.left = Math.max(12, Math.min(r.left, window.innerWidth - pop.offsetWidth - 12)) + 'px';
+  pop.style.bottom = (window.innerHeight - r.top + 8) + 'px';
+  const frame = pop.querySelector('.xc-frame'), img = pop.querySelector('img'), state = pop.querySelector('.xc-state');
+  const range = pop.querySelector('input'), save = pop.querySelector('.xc-save'), hint = pop.querySelector('.xc-hint');
+  const setY = (y) => { range.value = Math.round(Math.max(0, Math.min(100, y))); img.style.objectPosition = `50% ${range.value}%`; };
+  img.onload = () => {
+    state.remove(); save.disabled = false;
+    hint.textContent = `${img.naturalWidth}×${Math.round(img.naturalWidth * 2 / 5)} · 그림을 위아래로 끌어 위치를 고르세요`;
+  };
+  img.onerror = () => { state.textContent = '이 영상의 썸네일을 찾지 못했습니다'; };
+  img.src = `/x-cover/${id}.jpg?full=1`;
+  range.addEventListener('input', () => setY(Number(range.value)));
+  // 그림 끌기: 아래로 끌면 그림이 내려와 윗부분이 보인다(위치 값은 줄어든다)
+  let drag = null;
+  frame.addEventListener('pointerdown', (e) => { if (!img.naturalWidth) return; drag = { y0: e.clientY, v0: Number(range.value) }; frame.setPointerCapture(e.pointerId); });
+  frame.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const extra = frame.clientWidth * img.naturalHeight / img.naturalWidth - frame.clientHeight;   // 보이지 않는 세로 여분(px)
+    if (extra > 0) setY(drag.v0 - (e.clientY - drag.y0) / extra * 100);
+  });
+  const endDrag = () => { drag = null; };
+  frame.addEventListener('pointerup', endDrag);
+  frame.addEventListener('pointercancel', endDrag);
+  save.addEventListener('click', async () => {
+    save.disabled = true; save.textContent = '받는 중…';
+    try {
+      const res = await fetch(`/x-cover/${id}.jpg?y=${range.value}`);
+      if (!res.ok) throw new Error('받기 실패');
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement('a');
+      a.href = url; a.download = `x-cover-${id}.jpg`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      save.textContent = '저장됨';
+      setTimeout(() => { if (_xcPop === pop) _closeXCover(); }, 900);
+    } catch (e) {
+      save.disabled = false; save.textContent = '다시 저장';
+      hint.textContent = e.message || '받기 실패'; hint.style.color = 'var(--error)';
+    }
+  });
+}
+document.addEventListener('click', (e) => {
+  if (_xcPop && !_xcPop.contains(e.target) && !e.target.closest('#sum-xcover-btn')) _closeXCover();
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && _xcPop) _closeXCover(); });
+
 function _setSummaryReadUI(isRead) {
   _summaryRead = !!isRead;
   const btn = document.getElementById('sum-read-btn');

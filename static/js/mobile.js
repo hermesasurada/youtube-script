@@ -1225,6 +1225,12 @@ async function copySummaryForXM(btn) {
   }, 1800);
 }
 
+/* X 아티클 표지 이미지(2026-12-14, 서버가 영상 썸네일을 5:2로 자름 — /x-cover/<글 번호>.jpg). 폰은 파일로 받으면
+   '파일' 앱에 들어가 X에서 고르기 어려우므로 새 탭에 그림으로 열어 길게 눌러 사진에 저장하게 한다. */
+function openXCoverM() {
+  if (_summaryItemId) window.open(`/x-cover/${_summaryItemId}.jpg`, '_blank', 'noopener');
+}
+
 /* 요약을 HTML 파일 하나로 내보내기(2026-11-17) — 아는 사람에게 보내는 용도. 만들기는 공용 YS.exportSummaryFile. */
 async function exportSummaryHtmlM(btn) {
   if (!_summaryMd) return;
