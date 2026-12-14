@@ -125,7 +125,8 @@ def _restrict_remote_access():
             or p.startswith("/static/")
             or p.startswith("/reader-fonts/")  # 공용 본문 글꼴 — 빠지면 폰에서 글꼴이 전부 대체 글꼴로 나온다(2026-10-30)
             or p.startswith("/sframe/")
-            or p.startswith("/thumb/")):   # 썸네일 사본(비공개 전환 영상 폴백)
+            or p.startswith("/thumb/")     # 썸네일 사본(비공개 전환 영상 폴백)
+            or (p.startswith("/x-cover/") and request.method == "GET")):   # X 아티클 표지 이미지(읽기 전용, 2026-12-14)
         return
     is_mobile = _is_phone_ua(request.headers.get("User-Agent", ""))
     # 이력 페이지: 디바이스에 맞는 쪽으로 정규화

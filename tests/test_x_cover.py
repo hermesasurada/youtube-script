@@ -56,6 +56,9 @@ def test_route(monkeypatch):
     full = c.get("/x-cover/7.jpg?full=1", environ_base={"REMOTE_ADDR": "127.0.0.1"})
     assert Image.open(io.BytesIO(full.data)).size == (1280, 720)                                    # 미리보기용 원본
     assert c.get("/x-cover/8.jpg", environ_base={"REMOTE_ADDR": "127.0.0.1"}).status_code == 404   # 없는 글
+    # 원격(Tailscale) 접속에서도 받는다 — 원격 허용 경로에 없으면 이력 페이지로 302가 나가 미리보기가 깨졌다
+    remote = c.get("/x-cover/7.jpg?full=1", environ_base={"REMOTE_ADDR": "100.64.0.9"})
+    assert remote.status_code == 200 and remote.mimetype == "image/jpeg"
 
 
 def test_buttons_wired():
