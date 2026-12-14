@@ -3000,6 +3000,9 @@ def test_summary_x_article_copy_is_wired():
     foot = pc_html[pc_html.index('id="sum-panel-footer"'):pc_html.index('class="sum-footer-spacer"')]
     assert 'onclick="copySummaryForX(this)"' in foot                 # 하단 좌측(여백 앞)
     assert "async function copySummaryForX(" in _read_src(root, "static/js/index.js")
+    m_html = open(os.path.join(root, "templates/mobile.html"), encoding="utf-8").read()
+    assert 'onclick="copySummaryForXM(this)"' in m_html                # 모바일도(2026-12-14)
+    assert "async function copySummaryForXM(" in _read_src(root, "templates/mobile.html")
 
 
 def test_term_tips_are_screen_only():

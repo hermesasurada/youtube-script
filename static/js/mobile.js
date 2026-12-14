@@ -1208,6 +1208,23 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+/* X 아티클용 복사(2026-12-14, PC와 같은 YS.mdToXArticle·YS.copyRich). 인명은 화면의 인물 목록을 쓴다 —
+   복사 전에 서버를 부르면 클릭 직후의 복사 권한이 끊길 수 있다. 좁은 폰에선 글자가 숨으므로 색으로도 알린다. */
+async function copySummaryForXM(btn) {
+  if (!_summaryMd) return;
+  const people = ($('modal-body') || {})._allPeople || [];
+  const { html, text } = YS.mdToXArticle(_summaryMd, { translatedTitle: _titleKoM, people });
+  const ok = await YS.copyRich(html, text);
+  const label = btn && btn.querySelector('.action-label');
+  const orig = label ? label.textContent : '';
+  if (label) label.textContent = ok ? '복사됨' : '복사 실패';
+  if (btn) btn.classList.add(ok ? 'done' : 'err');
+  setTimeout(() => {
+    if (label) label.textContent = orig;
+    if (btn) btn.classList.remove('done', 'err');
+  }, 1800);
+}
+
 /* 요약을 HTML 파일 하나로 내보내기(2026-11-17) — 아는 사람에게 보내는 용도. 만들기는 공용 YS.exportSummaryFile. */
 async function exportSummaryHtmlM(btn) {
   if (!_summaryMd) return;

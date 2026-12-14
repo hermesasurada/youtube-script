@@ -2242,9 +2242,22 @@
       e.preventDefault();
       done = true;
     };
+    // iOS Safari는 선택 영역이 없으면 copy 명령을 실행하지 않는다 — 보이지 않는 칸을 잠깐 선택한다
+    // (실제로 실리는 내용은 copy 이벤트가 정한다).
+    const active = document.activeElement;
+    const ta = document.createElement('textarea');
+    ta.value = text || ' ';
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;font-size:16px;';
+    document.body.appendChild(ta);
+    try { ta.focus({ preventScroll: true }); } catch (e) { ta.focus(); }
+    ta.select();
+    try { ta.setSelectionRange(0, ta.value.length); } catch (e) { /* 무시 */ }
     document.addEventListener('copy', onCopy, true);
     try { document.execCommand('copy'); } catch (e) { /* 아래 방식으로 */ }
     document.removeEventListener('copy', onCopy, true);
+    ta.remove();
+    if (active && active.focus) try { active.focus({ preventScroll: true }); } catch (e) { /* 무시 */ }
     if (done) return true;
     if (navigator.clipboard && window.isSecureContext && global.ClipboardItem) {
       try {
