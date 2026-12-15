@@ -3051,6 +3051,12 @@ a.ys-chip-link:hover{filter:brightness(1.12);text-decoration:none;}
 #ys-term-tip .tt-done{color:#9aa0a6;}
 #ys-term-tip .tt-ex,#ys-term-tip .tt-undo{margin-left:auto;background:transparent;border:1px solid #444b55;color:#b8bec6;border-radius:6px;padding:.05rem .45rem;font-size:10.5px;cursor:pointer;font-family:inherit;}
 #ys-term-tip .tt-ex:hover,#ys-term-tip .tt-undo:hover{border-color:#6b7380;color:#fff;}
+/* PC는 본문과 비슷한 크기로(2026-12-16 사용자 지시 "PC에서 글자가 너무 작아") — td·sa 창과 같은 값 */
+@media (min-width:681px){
+#ys-person-toast,#ys-term-tip{max-width:340px;padding:.75rem .9rem .65rem;font-size:14px;line-height:1.55;}
+#ys-person-toast .pt-foot,#ys-person-toast .pt-undo,#ys-term-tip .tt-foot,#ys-term-tip .tt-ex,#ys-term-tip .tt-undo{font-size:12.5px;}
+#ys-person-toast .pt-ex,#ys-person-toast .pt-kobtn{width:30px;height:26px;font-size:13px;}
+}
 /* 소제목 우측 시각 pill은 표시하지 않는다(2026-09-03 사용자 지시). 요소는 남긴다 —
    목차(_tocLabel)와 시각 이동이 이 값을 읽는다. */
 .kf-time{display:none;margin-left:auto;flex-shrink:0;color:var(--muted,#999);font-weight:600;font-size:.7em;letter-spacing:.02em;font-family:ui-monospace,monospace;background:var(--surface,#fff);border:1px solid var(--border,#e5e5e5);padding:.14em .55em;border-radius: 2px;}
