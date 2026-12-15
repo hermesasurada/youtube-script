@@ -9,7 +9,6 @@ import os
 import re
 import db
 import document_io
-import humanize_korean
 import notation
 import term_marks
 import brief_rebuild
@@ -297,14 +296,14 @@ def _has_title(body: str) -> bool:
 
 
 def _prepare_summary_body(text: str) -> str:
-    """저장·송출 직전: CLI 군더더기 제거 후 im-not-ai 결정적 윤문."""
+    """저장·송출 직전: CLI 군더더기 제거 후 표기·각주 짝 교정."""
     return _polish_summary(_clean_summary(text))
 
 
 def _polish_summary(cleaned: str) -> str:
-    """결정적 윤문 + 회사·브랜드명 원문 표기·영문 이름 뒤 조사 교정(notation)
-    + 각주 표식과 각주 행의 짝 맞추기(term_marks)."""
-    body = notation.normalize_summary(humanize_korean.humanize_summary(cleaned))
+    """회사·브랜드명 원문 표기·영문 이름 뒤 조사 교정(notation)
+    + 각주 표식과 각주 행의 짝 맞추기(term_marks). 문체는 고치지 않는다 — 프롬프트에 맡긴다."""
+    body = notation.normalize_summary(cleaned)
     try:
         return term_marks.fix(body)[0]
     except Exception:  # noqa: BLE001 — 교정 실패가 요약 저장을 막으면 안 된다

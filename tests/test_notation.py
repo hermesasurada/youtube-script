@@ -28,7 +28,8 @@ def test_summary_keeps_original_title_and_meta_table():
     text = "# 엔비디아 주가 전망\n| 업로더 | 엔비디아 코리아 |\n엔비디아가 발표했다"
     assert notation.normalize_summary(text) == \
         "# 엔비디아 주가 전망\n| 업로더 | 엔비디아 코리아 |\nNVIDIA가 발표했다"
-    assert yt_summary._polish_summary("엔비디아가 발표했고, 구글은 따랐다") == "NVIDIA가 발표했고 Google은 따랐다"
+    # 표기만 바꾸고 문체(쉼표 등)는 건드리지 않는다 — 윤문 후처리는 2026-12-15에 없앴다
+    assert yt_summary._polish_summary("엔비디아가 발표했고, 광고, 재고를 봤다는 것이다") == "NVIDIA가 발표했고, 광고, 재고를 봤다는 것이다"
 
 
 def test_title_translation_normalizes_only_foreign_sources():
