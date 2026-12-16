@@ -243,13 +243,13 @@
       }
       const urlA = kv['URL'] && kv['URL'].querySelector('a');
       if (urlA) row2.push(`<a class="ys-chip ys-chip-link" href="${attrEscape(_safeHref(urlA.getAttribute('href')))}" target="_blank" rel="noopener noreferrer">${compact ? 'YouTube' : 'YouTube에서 보기 ↗'}</a>`);
-      // 전사 모델 → 요약 모델을 칩 하나로(2026-12-12 사용자 지시 '화살표로 이어서 한 칩으로'). 로고는 요약 모델 앞.
+      // 전사 모델 → 요약 모델을 칩 하나로(2026-12-12 사용자 지시 '화살표로 이어서 한 칩으로'). 로고는 두 모델 앞에 모두(2026-12-17).
       const pipe = [];
-      if (transcriber) pipe.push(`<span class="ys-chip-asr">${escapeHtml(transcriber)}</span>`);
-      if (model) pipe.push(`${_modelMarkHtml(model)}<span class="ys-chip-sum">${escapeHtml(model)}</span>`);
+      if (transcriber) pipe.push(`${_modelMarkHtml(transcriber, '')}<span class="ys-chip-asr">${escapeHtml(transcriber)}</span>`);
+      if (model) pipe.push(`${_modelMarkHtml(model, '🧠')}<span class="ys-chip-sum">${escapeHtml(model)}</span>`);
       if (pipe.length) {
         const title = transcriber && model ? '전사 모델 → 요약 모델' : model ? '이 요약을 생성한 LLM 모델' : '이 영상을 전사한 모델';
-        row2.push(`<span class="ys-chip ys-chip-model"${model ? ` data-model="${escapeHtml(model)}"` : ''} title="${title}">${pipe.join('<span class="ys-chip-arrow" aria-hidden="true">→</span>')}</span>`);
+        row2.push(`<span class="ys-chip ys-chip-model" title="${title}">${pipe.join('<span class="ys-chip-arrow" aria-hidden="true">→</span>')}</span>`);
       }
       const chips = row1.concat(row2);
       if (chips.length) {
@@ -1408,23 +1408,22 @@
     const saved = JSON.parse(localStorage.getItem(_MARK_KEY) || '{}');
     if (saved && saved.at && Date.now() - saved.at < _MARK_TTL) _marks = saved.marks || {};
   } catch (e) { /* 저장소를 못 쓰면 매번 묻는다 */ }
-  function _modelMarkHtml(model) {
-    const m = _marks[model];
+  /** 로고 <img>. 아직 모르는 이름은 자리표시(요약 모델 🧠, 전사 모델은 빈칸)를 두고 로고가 오면 바꾼다. */
+  function _modelMarkHtml(name, waitText) {
+    const m = _marks[name];
     if (m && m.icon) return `<img class="ys-model-mark" src="${escapeHtml(m.icon)}" alt="${escapeHtml(m.label || '')}" title="${escapeHtml(m.label || '')}">`;
-    return `<span class="ys-model-mark-wait" aria-hidden="true">🧠</span>`;
+    return `<span class="ys-model-mark-wait" data-model="${escapeHtml(name)}" aria-hidden="true">${waitText}</span>`;
   }
-  function _applyModelMarks(root) {
-    (root || document).querySelectorAll('.ys-chip-model[data-model]').forEach(chip => {
-      const m = _marks[chip.dataset.model], wait = chip.querySelector('.ys-model-mark-wait');
-      if (!wait || !m || !m.icon) return;
-      wait.outerHTML = _modelMarkHtml(chip.dataset.model);
+  function _applyModelMarks() {
+    document.querySelectorAll('.ys-model-mark-wait[data-model]').forEach(wait => {
+      const m = _marks[wait.dataset.model];
+      if (m && m.icon) wait.outerHTML = _modelMarkHtml(wait.dataset.model, '');
     });
   }
   const _markAsked = new Set();
   let _markTimer = 0;
   function _fetchModelMarks() {
-    const names = [...new Set([...document.querySelectorAll('.ys-chip-model[data-model]')]
-      .filter(c => c.querySelector('.ys-model-mark-wait')).map(c => c.dataset.model))]
+    const names = [...new Set([...document.querySelectorAll('.ys-model-mark-wait[data-model]')].map(w => w.dataset.model))]
       .filter(n => !(n in _marks) && !_markAsked.has(n));
     if (!names.length) { _applyModelMarks(); return; }
     names.forEach(n => _markAsked.add(n));
@@ -2981,6 +2980,7 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
 .ys-chip-up{color:var(--text,#222);font-weight:600;}
 .ys-chip-date,.ys-chip-dur,.ys-chip-model{font-family:inherit;font-size:.75rem;letter-spacing:normal;}
 .ys-model-mark{width:13px;height:13px;object-fit:contain;flex:none;border-radius:2px;}
+.ys-model-mark-wait:empty{display:none;}
 .ys-chip-arrow{opacity:.6;margin:0 .06em;}
 .ys-chip a{color:inherit;text-decoration:none;}
 a.ys-chip-link{color:var(--highlight,#2563eb);border-color:color-mix(in oklab,var(--highlight,#2563eb) 38%,transparent);background:var(--highlight-soft,rgba(99,102,241,.08));text-decoration:none;font-weight:600;transition:filter .15s;}
