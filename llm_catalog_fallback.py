@@ -21,7 +21,7 @@ LEVEL_LABELS = {'default': '모델 기본값', 'none': '없음', 'minimal': '최
                 'max': '최대', 'ultra': 'Ultra', 'on': '켜짐', 'off': '꺼짐',
                 'no-think': '추론 끔', 'thinking': '추론 켬'}
 PROVIDERS = {'claude': 'Anthropic', 'codex': 'OpenAI', 'grok': 'xAI', 'gemini': 'Google', 'local': '로컬 LLM'}
-PROVIDER_ORDER = ('claude', 'codex', 'grok', 'gemini', 'local')
+PROVIDER_ORDER = ('claude', 'codex', 'gemini', 'grok', 'local')   # 2026-12-19 사용자 지시: Google을 xAI 앞으로
 WARNING = '중앙 LLM 카탈로그를 불러오지 못해 대체 모드로 동작 중(저장된 설정 유지)'
 
 
