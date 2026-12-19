@@ -85,7 +85,7 @@ def judge(term: str, definition: str, senses: list[str]) -> bool | None:
 # 판정 백엔드 — 1차 DGX Spark(vLLM), 2차 맥 로컬(mlx-serve). 2026-12-09 전사 번역 삭제 때
 # transcript_translator.BACKENDS에서 옮겨 왔다(같은 환경변수 이름·기본값).
 BACKENDS = [
-    ("spark", os.environ.get("QWEN_BASE_URL", "http://192.168.1.125:8000/v1"), os.environ.get("QWEN_MODEL", "qwen3.8-27b")),
+    ("spark", os.environ.get("QWEN_BASE_URL", "http://192.168.1.125:8000/v1"), os.environ.get("QWEN_MODEL", "spark-llm")),
     ("omlx", os.environ.get("OMLX_BASE_URL", "http://127.0.0.1:8080/v1"), os.environ.get("OMLX_MODEL", "Qwen3.8-27B-oQ6-mtp8")),
 ]
 LOCAL_TIMEOUT = int(os.environ.get("QWEN_TIMEOUT", "900"))

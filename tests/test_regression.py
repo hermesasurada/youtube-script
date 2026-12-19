@@ -2447,8 +2447,8 @@ def llm_db(tmp_path, monkeypatch):
     path = tmp_path / "calls.db"
     monkeypatch.setenv("HERMES_LLM_LOG_DB", str(path))
     monkeypatch.delenv("HERMES_LLM_LOG_DISABLED", raising=False)
-    # 서빙 별칭→정식명 표도 격리한다. 이 맥에는 실제 표가 있어(qwen3.8-27b →
-    # Qwen3.8-27B-NVFP4) 격리하지 않으면 기록되는 모델명이 기계 상태에 좌우된다.
+    # 서빙 별칭→정식명 표도 격리한다. 이 맥에는 실제 표가 있어(spark-llm →
+    # 지금 Spark 모델) 격리하지 않으면 기록되는 모델명이 기계 상태에 좌우된다.
     monkeypatch.setenv("HERMES_LLM_LOG_ALIASES", str(tmp_path / "no-aliases.json"))
     return path
 
@@ -2728,7 +2728,7 @@ def test_title_translation_model_is_configurable(monkeypatch, tmp_path):
         assert yt_titles._title_tr_order(1)[0] == ("opus", "claude-opus-5-5")
         # 거부: 모르는 모델, 모델이 못 받는 추론, 로컬 모델(제목 번역 러너 없음), 형식 오류
         for bad in ({"title_model": "gpt-9"}, {"title_model": "grok", "title_effort": "extreme"},
-                    {"title_model": "qwen3.8-27b", "title_effort": "default"}):
+                    {"title_model": "spark-llm", "title_effort": "default"}):
             assert client.patch("/channels/model-orders", json=bad).status_code == 400
         assert client.patch("/channels/model-orders", data="[1]",
                             content_type="application/json").status_code == 400

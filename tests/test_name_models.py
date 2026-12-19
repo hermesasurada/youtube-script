@@ -90,7 +90,7 @@ def test_patch_name_models_validation(monkeypatch, tmp_path):
         # 거부: Grok·로컬(웹 검색 도구 없음), 모르는 모델, 모델이 못 받는 추론
         for bad in ({"name_detect_model": "grok"},
                     {"name_lookup_model": "grok", "name_lookup_effort": "default"},
-                    {"name_lookup_model": "qwen3.8-27b"},
+                    {"name_lookup_model": "spark-llm"},
                     {"name_detect_model": "gpt-9"},
                     {"name_detect_model": "gpt-6-sol", "name_detect_effort": "extreme"}):
             assert client.patch("/channels/model-orders", json=bad).status_code == 400, bad
