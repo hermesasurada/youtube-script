@@ -466,7 +466,19 @@ function _setImmersive(on) {
   YS.stripSummaryPopupChrome(tmp);
   YS.pinMetaToHead(tmp);
   const figs = [...tmp.querySelectorAll('.kf-strip figure')];   // 모든 캡처 수집(좌측으로)
-  tmp.querySelectorAll('.kf-strip').forEach(s => s.remove());   // 본문에선 스트립 제거
+  // 스트립 자리에 빈 표식을 남긴다 — 본문을 읽어 내려가면 그 자리의 첫 캡처로 갤러리를 따라 움직인다(_syncImmGallery)
+  let figNo = 0;
+  tmp.querySelectorAll('.kf-strip').forEach(s => {
+    const n = s.querySelectorAll('figure').length;
+    if (n) {
+      const mark = document.createElement('div');
+      mark.className = 'imm-kf-anchor';
+      mark.dataset.fig = figNo;
+      s.before(mark);
+    }
+    figNo += n;
+    s.remove();
+  });
   // 이미지가 모두 좌측으로 이동했으니 빈 '기타 자료 캡처' 부록 제목 제거
   [...tmp.querySelectorAll('h2')].forEach(h => {
     if (h.textContent.replace(/\s+/g, '').includes('기타자료캡처')) h.remove();
@@ -485,6 +497,40 @@ function _setImmersive(on) {
   gal.scrollTop = txt.scrollTop = 0;   // 몰입형 진입 시 항상 맨 위에서 시작
   _updateSumProgress(txt);
 }
+
+/* 몰입형: 본문을 스크롤하면 왼쪽 갤러리가 읽는 자리의 캡처를 따라 움직인다(2026-12-20 사용자 지시).
+   캡처 묶음 자리(.imm-kf-anchor)마다 '본문 위치 → 그 묶음 첫 캡처의 갤러리 위치' 짝을 만들고, 그 사이는 비례로 잇는다
+   (한 섹션에 캡처가 여러 장이면 섹션을 읽는 동안 차례로 넘어간다). 첫 묶음 전은 맨 위, 본문 끝은 갤러리 끝.
+   갤러리를 손으로 넘겨도 본문을 다시 스크롤하면 읽는 자리로 돌아온다. */
+function _syncImmGallery() {
+  if (!_immersive) return;
+  const imm = document.getElementById('sum-immersive-body');
+  const txt = imm.querySelector('.imm-text'), gal = imm.querySelector('.imm-gallery');
+  const marks = [...txt.querySelectorAll('.imm-kf-anchor')];
+  const figs = gal.querySelectorAll('.kf-strip figure');
+  const galMax = gal.scrollHeight - gal.clientHeight, txtMax = txt.scrollHeight - txt.clientHeight;
+  if (!marks.length || !figs.length || galMax <= 0) return;
+  const tTop = txt.getBoundingClientRect().top, gTop = gal.getBoundingClientRect().top;
+  const pad = parseFloat(getComputedStyle(gal).paddingTop) || 0;
+  const reading = txt.scrollTop + txt.clientHeight * 0.35;          // 읽는 자리 = 본문 창 위에서 35%
+  // (본문 위치, 갤러리 위치) 짝 — 둘 다 늘어나는 순서
+  const pts = [[0, 0]];
+  for (const m of marks) {
+    const f = figs[Number(m.dataset.fig)];
+    if (!f) continue;
+    const ty = m.getBoundingClientRect().top - tTop + txt.scrollTop;
+    const gy = Math.min(galMax, Math.max(0, f.getBoundingClientRect().top - gTop + gal.scrollTop - pad));
+    if (ty > pts[pts.length - 1][0] && gy >= pts[pts.length - 1][1]) pts.push([ty, gy]);
+  }
+  pts.push([Math.max(txtMax + txt.clientHeight * 0.35, pts[pts.length - 1][0] + 1), galMax]);
+  let i = 1;
+  while (i < pts.length - 1 && reading > pts[i][0]) i++;
+  const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
+  const r = Math.min(1, Math.max(0, (reading - x0) / (x1 - x0)));
+  gal.scrollTop = y0 + (y1 - y0) * r;
+}
+// 스크롤 이벤트는 화면 프레임마다 한 번꼴이라 바로 계산한다(표식 수십 개 위치 읽기뿐)
+document.querySelector('#sum-immersive-body .imm-text').addEventListener('scroll', _syncImmGallery, { passive: true });
 
 
 function closeSummaryModal() {
