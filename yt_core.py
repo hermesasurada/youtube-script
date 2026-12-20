@@ -73,7 +73,7 @@ PROMPT_FILE         = os.path.join(BASE_DIR, "prompt.txt")
 PROMPT_DEFAULT_FILE = os.path.join(BASE_DIR, "prompt_default.txt")   # '기본값으로 되돌리기'의 원본(repo 관리)
 
 _FALLBACK_PROMPT = """\
-YouTube 영상의 전사 텍스트를 구조화된 요약본으로 재작성해줘.
+전사를 한국어로 요약한다. 첫 줄은 '## 3. 핵심 내용', 소제목은 '### 주제 [mm:ss]'로 쓰고 본문만 출력한다.
 ---
 전사 텍스트:
 {transcript}

@@ -86,13 +86,13 @@ def summarize():
                     prompt, save_path, model_order,
                     transcript_chars=len(transcript_blob),
                     reasoning_levels=reasoning_levels,
-                    title=video_title, slots=slots, brief=brief,
+                    title=video_title, slots=slots, brief=brief, meta=transcript_meta,
                 )
             else:
                 yield from yt_summary._summarize_with_claude(
                     prompt, save_path, skip_claude=skip_claude,
                     transcript_chars=len(transcript_blob),
-                    title=video_title, brief=brief,
+                    title=video_title, brief=brief, meta=transcript_meta,
                 )
 
     return Response(guarded_summary(), mimetype="text/event-stream",

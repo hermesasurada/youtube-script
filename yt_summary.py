@@ -12,6 +12,7 @@ import document_io
 import notation
 import term_marks
 import brief_rebuild
+import summary_format
 import term_senses
 import name_fix
 import llm_gateway
@@ -206,7 +207,7 @@ def _rebuild_brief(body: str, family: str, model: str | None, title: str | None,
                    enabled: bool = True) -> str:
     """한눈 요약을 완성된 본문에서 뽑아 채운다 — 소제목 하나당 불릿 하나(2026-11-02 사용자 지시).
 
-    첫 요약은 '## 2. 한눈 요약' 머리글만 비워 둔다(같은 날 B안 — 한눈 요약을 두 번 쓰던 중복 제거).
+    첫 호출은 핵심 내용만 쓴다. 한눈 요약은 머리글과 함께 그 앞에 넣는다.
     요약을 낸 모델(계열·구체 모델, 추론 기본값)로 한 번 더 부르고, 실패·불릿 수 불일치·한자 누출이면
     한 번만 다시 시도한다. 그래도 안 되면 빈 머리글만 걷어 내고 요약은 그대로 저장한다 — 요약 저장을
     막지 않는다. 비상 스위치 YT_BRIEF_REBUILD=0(이때는 한눈 요약 없이 저장)."""
@@ -238,8 +239,7 @@ def _rebuild_brief(body: str, family: str, model: str | None, title: str | None,
 
 
 # Claude Code CLI(에이전트)가 요약을 '파일로 저장'하려다 권한 거부되면 본문 앞에
-# "파일 쓰기 권한이 없어..." 같은 메타문구를 붙이는 경우가 있다. 요약은 출력 형식상
-# 항상 '# 제목' H1로 시작하므로, 첫 H1 앞의 군더더기는 저장 전에 잘라낸다(결정적 보장).
+# "파일 쓰기 권한이 없어..." 같은 메타문구를 붙이는 경우가 있다.
 _GFM_TABLE_BLOCK_RE = re.compile(r"(^|\n)((?:\|[^\n]*\n)+)")
 _GFM_TABLE_DELIM_RE = re.compile(r"^\|\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$")
 
@@ -283,16 +283,22 @@ def _clean_summary(text: str) -> str:
         return text
     # 일부 CLI 응답은 메타 문구 끝에 줄바꿈 없이 H1을 바로 붙인다.
     # 단일 '#'만 허용해 '### 소제목'을 제목으로 오인하지 않는다.
-    m = re.search(r"(?<!#)#[ \t]+\S", text)
+    m = re.search(r"(?<!#)#[ \t]+\S|^##[ \t]+3\.[ \t]*핵심 내용[ \t]*$", text, re.M)
     if m and m.start() > 0:
         text = text[m.start():].lstrip()
     return _ensure_gfm_tables(text)
 
 
-def _has_title(body: str) -> bool:
-    """요약은 항상 '# 제목' H1을 가진다. 없으면 모델의 메타 답이다(2026-12-12, yt 2454: '앞선 요약은 출력 도중
-    중단되어…' 191자가 요약으로 저장됐다) — 실패로 보고 다음 슬롯으로 넘긴다."""
-    return bool(re.search(r"^# \S", body or "", re.M))
+def _assemble_summary(body: str, meta: dict | None, family: str, model: str | None,
+                      title: str | None, brief: bool) -> tuple[str, str]:
+    """네 가지 생성 경로의 공통 저장 형식. 모델 응답을 검증한 다음 원제와 표를 붙인다."""
+    core, issues = summary_format.inspect_body(body, meta or {})
+    if not core:
+        return "", "요약 형식 아님(" + ", ".join(issues) + ")"
+    if issues:
+        log.warning("요약 구조 경고 (%s, %s): %s", model or family, title, ", ".join(issues))
+    core = _rebuild_brief(core, family, model, title, brief)
+    return summary_format.header(meta or {}, title or "제목 없음") + core, ""
 
 
 def _prepare_summary_body(text: str) -> str:
@@ -303,7 +309,7 @@ def _prepare_summary_body(text: str) -> str:
 def _polish_summary(cleaned: str) -> str:
     """회사·브랜드명 원문 표기·영문 이름 뒤 조사 교정(notation)
     + 각주 표식과 각주 행의 짝 맞추기(term_marks). 문체는 고치지 않는다 — 프롬프트에 맡긴다."""
-    body = notation.normalize_summary(cleaned)
+    body = notation.normalize_summary(summary_format.render_notes(cleaned))
     try:
         return term_marks.fix(body)[0]
     except Exception:  # noqa: BLE001 — 교정 실패가 요약 저장을 막으면 안 된다
@@ -446,7 +452,8 @@ def _summary_attempts(model_order=None, reasoning_levels=None, slots=None) -> li
 
 def _summarize_ordered(prompt: str, save_path: str | None, model_order=None,
                        *, transcript_chars: int = 0, reasoning_levels=None,
-                       title: str | None = None, slots=None, brief: bool = True):
+                       title: str | None = None, slots=None, brief: bool = True,
+                       meta: dict | None = None):
     """지정 순서대로 요약 모델을 시도하는 자동모니터용 SSE 생성기(슬롯 단위).
     brief=False면 한눈 요약 재구성을 건너뛴다(6분 이하 영상, summary_policy)."""
     attempts = _summary_attempts(model_order, reasoning_levels, slots)
@@ -498,30 +505,19 @@ def _summarize_ordered(prompt: str, save_path: str | None, model_order=None,
                     outcome = stop.value
             error_msg, used_model = outcome.error, outcome.used_model
 
-            cleaned = _clean_summary(outcome.text)
-            body = _polish_summary(cleaned)
-            if not error_msg and body and not _has_title(body):
-                error_msg = f"요약 형식 아님(제목 없음): {body.strip()[:60]}"
+            body = _prepare_summary_body(outcome.text)
             if not error_msg and body:
-                body = _rebuild_brief(body, "opus", slot_model, title, brief)
+                body, error_msg = _assemble_summary(body, meta, "opus", slot_model, title, brief)
+            if not error_msg and body:
                 label = yt_models._model_label(used_model or slot_model)
-                if body != cleaned and client_has_output:
-                    reset = reset_client()
-                    if reset:
-                        yield reset
-                    full, save_err = save_full(body, label)
-                    if save_err:
-                        yield f"event: error\ndata: {json.dumps(save_err)}\n\n"
-                        return
-                    yield f"data: {json.dumps(full)}\n\n"
-                else:
-                    cline = _compress_line(body, transcript_chars)
-                    if cline:
-                        yield f"data: {json.dumps(cline)}\n\n"
-                    _, save_err = save_full(body, label)
-                    if save_err:
-                        yield f"event: error\ndata: {json.dumps(save_err)}\n\n"
-                        return
+                full, save_err = save_full(body, label)
+                if save_err:
+                    yield f"event: error\ndata: {json.dumps(save_err)}\n\n"
+                    return
+                reset = reset_client()
+                if reset:
+                    yield reset
+                yield f"data: {json.dumps(full)}\n\n"
                 yield "event: done\ndata: \n\n"
                 return
             failures.append(f"{yt_models._model_label(slot_model)}: {error_msg or '빈 응답'}")
@@ -558,13 +554,12 @@ def _summarize_ordered(prompt: str, save_path: str | None, model_order=None,
                     body = retry
                 else:
                     body, err = "", f"한자·이질 문자 누출({len(leaks)}건) — 재요청 후에도 남음"
-        if body and not _has_title(_clean_summary(body)):
-            body, err = "", f"요약 형식 아님(제목 없음): {body.strip()[:60]}"
+        if body:
+            body, err = _assemble_summary(body, meta, key, slot_model, title, brief)
         if not body:
             failures.append(f"{label}: {err or '빈 응답'}")
             log.warning("summarize %s 실패 → 다음 모델: %s", key, failures[-1])
             continue
-        body = _rebuild_brief(body, key, slot_model, title, brief)
         full, save_err = save_full(body, label)
         if save_err:
             yield f"event: error\ndata: {json.dumps(save_err)}\n\n"
@@ -580,7 +575,8 @@ def _summarize_ordered(prompt: str, save_path: str | None, model_order=None,
 
 
 def _summarize_with_claude(prompt: str, save_path: str | None, *, skip_claude: bool = False,
-                           transcript_chars: int = 0, title: str | None = None, brief: bool = True):
+                           transcript_chars: int = 0, title: str | None = None, brief: bool = True,
+                           meta: dict | None = None):
     """Claude Code CLI로 요약 → SSE 청크 생성, 완료 시 save_path에 저장(brief=False면 한눈 요약 생략).
     Claude 실패 시 Grok CLI로 폴백(GROK_FALLBACK).
     skip_claude=True 이면 Claude 호출 없이 Grok만 시도(게이트가 Claude 불가로 판정한 경우).
@@ -594,7 +590,8 @@ def _summarize_with_claude(prompt: str, save_path: str | None, *, skip_claude: b
         log.warning("summarize → Grok CLI%s", " (skip_claude)" if skip_claude else " 폴백 시도")
         gtext, gerr = _summarize_with_grok(prompt, title=title)
         if gtext:
-            gtext = _rebuild_brief(gtext, "grok", yt_core.GROK_MODEL or None, title, brief)
+            gtext, gerr = _assemble_summary(gtext, meta, "grok", yt_core.GROK_MODEL or None, title, brief)
+        if gtext:
             # Claude 부분 출력이 이미 전송됐을 수 있으므로 클라이언트가 본문을 비우게 한다.
             yield "event: reset\ndata: \"\"\n\n"
             log.info("summarize grok 성공 (%d자)", len(gtext))
@@ -639,23 +636,19 @@ def _summarize_with_claude(prompt: str, save_path: str | None, *, skip_claude: b
         yield from _yield_grok(error_msg)
         return
 
-    cleaned = _clean_summary(outcome.text)
-    body = _polish_summary(cleaned)
+    body = _prepare_summary_body(outcome.text)
     if not body:
         yield from _yield_grok("Claude 빈 응답")
         return
-    if not _has_title(body):
-        yield from _yield_grok("Claude 요약 형식 아님(제목 없음)")
+    body, error_msg = _assemble_summary(body, meta, "opus", yt_models._claude_model(), title, brief)
+    if error_msg:
+        yield from _yield_grok("Claude " + error_msg)
         return
-    body = _rebuild_brief(body, "opus", yt_models._claude_model(), title, brief)
     cline = _compress_line(body, transcript_chars)
     full = (_model_line(yt_models._model_label(used_model or yt_models._claude_model())) + _transcriber_line(save_path)
             + cline + body)
-    if body != cleaned and outcome.chunks:
-        yield "event: reset\ndata: \"\"\n\n"
-        yield f"data: {json.dumps(full)}\n\n"
-    elif cline:
-        yield f"data: {json.dumps(cline)}\n\n"
+    yield "event: reset\ndata: \"\"\n\n"
+    yield f"data: {json.dumps(full)}\n\n"
     if save_path:
         try:
             document_io.atomic_write_text(save_path, full)

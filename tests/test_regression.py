@@ -96,10 +96,11 @@ def test_summary_prompt_groups_term_notes_and_excludes_common_terms():
         assert "KV 캐시·MoE·RAG·어텐션·chain of thought(CoT)·컨텍스트 창" in prompt
         assert "스테가노그래피 (steganography)`가 아니라 `steganography" in prompt
         assert "<strong>Neocloud</strong>" not in prompt
-        assert '<div class="term-notes">' in prompt
-        assert prompt.count('<p class="term-note">') >= 2
+        assert 'class="term-note' not in prompt
+        assert "[각주] ERCOT (Electric Reliability Council of Texas) | " in prompt
+        assert "[각주] ELCC (Effective Load Carrying Capability) | " in prompt
         assert "짧은 명사형 문구" in prompt
-        assert "여러 행 사이에 가로선을 넣지 않는다" in prompt
+        assert "같은 단락의 각주만 연달아" in prompt
 
         # 결합만으로 뜻이 드러나는 한국어 합성어는 각주 대상이 아니다(2026-09-10 지시)
         assert "결합만으로 뜻이 드러나는 합성어에도 붙이지 않는다" in prompt
@@ -283,9 +284,9 @@ def test_brief_summary_is_excluded_from_term_notes():
     """`## 2. 한눈 요약`에는 각주를 달지 않는다 — 프롬프트와 렌더 양쪽에서 보장."""
     import brief_rebuild
     root = os.path.dirname(app.__file__)
-    for name in ("prompt.txt", "prompt_default.txt"):      # 첫 요약은 한눈 요약 머리글만 비워 둔다
+    for name in ("prompt.txt", "prompt_default.txt"):
         text = open(os.path.join(root, name), encoding="utf-8").read()
-        assert "머리글 한 줄만 쓰고 아래는 비워 둔다" in text, name
+        assert "첫 줄은 `## 3. 핵심 내용`" in text and "## 2. 한눈 요약" not in text, name
     assert "용어 각주 표식" in brief_rebuild.PROMPT          # 한눈 요약은 별도 호출이 쓴다
     common = open(os.path.join(root, "static/js/common.js"), encoding="utf-8").read()
     assert "_stripBriefMarks" in common and "한눈 요약은 각주 대상이 아니다" in common
@@ -1870,7 +1871,7 @@ def test_claude_partial_output_is_reset_before_grok_fallback(monkeypatch):
         llm_gateway.StreamEvent("complete", returncode=1, stderr="usage limit"),
     ]
     monkeypatch.setattr(llm_gateway, "stream_command", lambda *args, **kwargs: iter(stream))
-    monkeypatch.setattr(yt_summary, "_summarize_with_grok", lambda prompt, **kw: ("# Grok 결과", ""))
+    monkeypatch.setattr(yt_summary, "_summarize_with_grok", lambda prompt, **kw: ("## 3. 핵심 내용\nGrok 결과", ""))
 
     output = list(yt_summary._summarize_with_claude("prompt", None))
     partial_index = next(i for i, chunk in enumerate(output) if "partial" in chunk)
@@ -1891,7 +1892,7 @@ def test_ordered_summary_uses_requested_fallback_order(monkeypatch):
     )
     monkeypatch.setattr(
         yt_summary, "_summarize_with_grok",
-        lambda prompt, **kwargs: calls.append(("grok", kwargs["reasoning_effort"])) or ("# Grok 성공", ""),
+        lambda prompt, **kwargs: calls.append(("grok", kwargs["reasoning_effort"])) or ("## 3. 핵심 내용\nGrok 성공", ""),
     )
     monkeypatch.setattr(
         llm_gateway, "stream_command",
@@ -2363,8 +2364,8 @@ def test_summarize_ordered_retries_once_on_han_leak_then_falls_through(monkeypat
     def fake_grok(prompt, **kwargs):
         calls.append(prompt)
         if len(calls) == 1:
-            return "# 요약\n\nAI 부처를 主张하는 단체", ""
-        return "# 요약\n\nAI 부처를 주장하는 단체", ""
+            return "## 3. 핵심 내용\n\nAI 부처를 主张하는 단체", ""
+        return "## 3. 핵심 내용\n\nAI 부처를 주장하는 단체", ""
 
     monkeypatch.setattr(yt_summary, "_summarize_with_grok", fake_grok)
     monkeypatch.setattr(yt_summary, "_summarize_with_gpt", lambda *a, **k: ("", "unused"))
@@ -2380,11 +2381,11 @@ def test_summarize_ordered_han_leak_persisting_after_retry_moves_to_next_model(m
 
     def fake_grok(prompt, **kwargs):
         grok_calls.append(prompt)
-        return "# 요약\n\n中国 시장에서", ""
+        return "## 3. 핵심 내용\n\n中国 시장에서", ""
 
     def fake_gpt(prompt, **kwargs):
         gpt_calls.append(prompt)
-        return "# 요약\n\n중국 시장에서", ""
+        return "## 3. 핵심 내용\n\n중국 시장에서", ""
 
     monkeypatch.setattr(yt_summary, "_summarize_with_grok", fake_grok)
     monkeypatch.setattr(yt_summary, "_summarize_with_gpt", fake_gpt)
@@ -2553,7 +2554,7 @@ def test_gpt_summary_logs_tokens_from_json_events(llm_db, monkeypatch):
 
 
 def test_claude_stream_summary_logs_result_usage(llm_db, monkeypatch):
-    result = dict(_CLAUDE_ENV, result="# 요약\n\n본문",
+    result = dict(_CLAUDE_ENV, result="## 3. 핵심 내용\n\n본문",
                   modelUsage={"claude-opus-5-0": {"inputTokens": 2, "outputTokens": 4,
                                                   "cacheReadInputTokens": 28517,
                                                   "cacheCreationInputTokens": 16581}})
@@ -2562,7 +2563,7 @@ def test_claude_stream_summary_logs_result_usage(llm_db, monkeypatch):
         llm_gateway.StreamEvent(
             "stdout",
             data='{"type":"stream_event","event":{"type":"content_block_delta",'
-                 '"delta":{"type":"text_delta","text":"# 요약\\n\\n본문"}}}\n'),
+                 '"delta":{"type":"text_delta","text":"## 3. 핵심 내용\\n\\n본문"}}}\n'),
         llm_gateway.StreamEvent("stdout", data=json.dumps(result) + "\n"),
         llm_gateway.StreamEvent("complete", returncode=0, stderr=""),
     ]
@@ -2583,7 +2584,7 @@ def test_claude_stream_summary_logs_result_usage(llm_db, monkeypatch):
         llm_gateway.StreamEvent("complete", returncode=1, stderr="usage limit"),
     ]
     monkeypatch.setattr(llm_gateway, "stream_command", lambda *a, **k: iter(fail_stream))
-    monkeypatch.setattr(yt_summary, "_summarize_with_grok", lambda p, **kw: ("# Grok", ""))
+    monkeypatch.setattr(yt_summary, "_summarize_with_grok", lambda p, **kw: ("## 3. 핵심 내용\nGrok", ""))
     monkeypatch.setattr(yt_summary, "_summarize_with_gpt", lambda p, **kw: ("", "quota"))
     list(yt_summary._summarize_ordered("prompt", None, ["opus", "gpt", "grok"], title="영상 D",
                                 reasoning_levels={"opus": "high", "gpt": "high", "grok": "default"}))
@@ -3054,8 +3055,8 @@ def test_start_accepts_per_job_transcribe_slots(monkeypatch):
     assert yt_core.jobs[plain["job_id"]]["transcribe_slots"] is None
 
 
-def test_ordered_summary_rejects_meta_reply_without_title(monkeypatch):
-    """yt 2454(2026-12-12): H1 없는 메타 답('앞선 요약은 출력 도중 중단되어…')을 요약으로 저장하지 않고 다음 슬롯으로."""
+def test_ordered_summary_rejects_meta_reply_without_body(monkeypatch):
+    """yt 2454(2026-12-12): 본문 없는 메타 답('앞선 요약은 출력 도중 중단되어…')을 요약으로 저장하지 않고 다음 슬롯으로."""
     calls = []
     monkeypatch.setattr(
         yt_summary, "_summarize_with_gpt",
@@ -3063,7 +3064,7 @@ def test_ordered_summary_rejects_meta_reply_without_title(monkeypatch):
     )
     monkeypatch.setattr(
         yt_summary, "_summarize_with_grok",
-        lambda prompt, **kwargs: calls.append("grok") or ("# Grok 성공\n\n본문", ""),
+        lambda prompt, **kwargs: calls.append("grok") or ("## 3. 핵심 내용\nGrok 성공", ""),
     )
     output = list(yt_summary._summarize_ordered("prompt", None, ["gpt", "grok"], transcript_chars=100))
     assert calls == ["gpt", "grok"]
