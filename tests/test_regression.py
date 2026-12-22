@@ -3001,9 +3001,10 @@ def test_summary_x_article_copy_is_wired():
     foot = pc_html[pc_html.index('id="sum-panel-footer"'):pc_html.index('class="sum-footer-spacer"')]
     assert 'onclick="copySummaryForX(this)"' in foot                 # 하단 좌측(여백 앞)
     assert "async function copySummaryForX(" in _read_src(root, "static/js/index.js")
-    # 모바일 요약에는 두지 않는다(2026-12-14 사용자 지시 'x 아티클 관련 2개 버튼은 모바일에서는 숨겨줘')
+    # 모바일은 복사만 둔다(2026-12-23 사용자 지시) — 표지 버튼은 2026-12-14 지시대로 숨긴다
     mobile = _read_src(root, "templates/mobile.html")
-    assert "copySummaryForX" not in mobile and "x-cover" not in mobile and "XCover" not in mobile
+    assert 'onclick="copySummaryForXM(this)"' in mobile and "async function copySummaryForXM(" in mobile
+    assert "x-cover" not in mobile and "XCover" not in mobile
 
 
 def test_term_tips_are_screen_only():

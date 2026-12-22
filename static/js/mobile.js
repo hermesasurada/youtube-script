@@ -1235,3 +1235,17 @@ async function exportSummaryHtmlM(btn) {
     btn.classList.add('err'); setTimeout(() => btn.classList.remove('err'), 2200);
   }
 }
+
+/* X 아티클용 복사(2026-12-23 사용자 지시로 모바일에도) — PC copySummaryForX와 같은 본문. 클릭 직후의 복사 권한이
+   끊기지 않게 서버를 부르지 않고, 인명 한글 표기는 지금 화면의 인물 목록을 쓴다. */
+async function copySummaryForXM(btn) {
+  if (!_summaryMd) return;
+  const { html, text } = YS.mdToXArticle(_summaryMd, { translatedTitle: _titleKoM, people: $('modal-body')._allPeople || [] });
+  const ok = await YS.copyRich(html, text);
+  const label = btn.querySelector('.action-label');
+  clearTimeout(btn._t);
+  btn.classList.toggle('done', ok);
+  btn.classList.toggle('err', !ok);
+  label.textContent = ok ? '복사됨' : '복사 실패';
+  btn._t = setTimeout(() => { btn.classList.remove('done', 'err'); label.textContent = 'X 아티클 복사'; }, 1800);
+}

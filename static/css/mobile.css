@@ -634,19 +634,22 @@
     }
     .summary-action-btn svg { display: block; flex-shrink: 0; }
     .summary-actions .distill-ctrl { margin-left: 0; }
-    /* 하단 순서(2026-11-22): HTML 파일 · 증류 | (오른쪽) 읽음 처리 · 블로그 발행 */
+    /* 하단 순서(2026-11-22): HTML 파일 · X 아티클 복사(2026-12-23) · 증류 | (오른쪽) 읽음 처리 · 블로그 발행 */
     #summary-read-btn { margin-left: auto; }
     .summary-action-btn.primary { background: var(--highlight); color: #fff; }
     .summary-action-btn.active,
     .summary-action-btn.done { color: var(--highlight); background: var(--highlight-soft); }
     .summary-action-btn.done.stale { color: var(--warn, #b7791f); background: color-mix(in oklab, var(--warn, #b7791f) 12%, var(--surface)); }
     .summary-action-btn.err { color: var(--error, #dc2626); }
-    /* 좁은 폰(≤430px): 버튼 4개가 한 줄에 들도록 'HTML 파일'은 아이콘만(2026-11-17, 이름은 title·aria-label).
+    /* 복사되면 X 아이콘이 잠깐 체크로 바뀐다 — 좁은 폰에선 글자가 없어 아이콘으로 알린다 */
+    #xcopy-btn .xcopy-ok, #xcopy-btn.done .xcopy-x { display: none; }
+    #xcopy-btn.done .xcopy-ok { display: block; }
+    /* 좁은 폰(≤430px): 버튼 5개가 한 줄에 들도록 'HTML 파일'·'X 아티클 복사'는 아이콘만(2026-11-17, 이름은 title·aria-label).
        '메타 갱신' 버튼은 2026-11-18 사용자 지시로 삭제. */
     @media (max-width: 430px) {
       .summary-actions { gap: .3rem; padding-left: .6rem; padding-right: .6rem; }
       .summary-action-btn, .summary-actions .distill-ctrl { padding: 0 .55rem; }
-      #export-btn .action-label { display: none; }
+      #export-btn .action-label, #xcopy-btn .action-label { display: none; }
     }
     :where(button, input, select, textarea, a):focus-visible {
       outline: 2px solid var(--highlight); outline-offset: 2px;
