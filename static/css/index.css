@@ -1444,8 +1444,6 @@ select option { background: var(--surface); color: var(--text); }
   width: 39px; height: 39px;
   border: none; border-radius: var(--radius-xs);
   background: rgba(0,0,0,.45);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
   color: rgba(255,255,255,.75);
   cursor: pointer;
   opacity: 0;                              /* 평소엔 숨김, 카드 hover 시 표시 */
@@ -1463,8 +1461,6 @@ select option { background: var(--surface); color: var(--text); }
   right: .45rem;
   bottom: .45rem;
   background: rgba(0,0,0,.62);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
   color: #fff;
   font-variant-numeric: tabular-nums;   /* 고정폭 글꼴 대신 본문 글꼴(2026-11-20) */
   font-size: var(--fs-xs);

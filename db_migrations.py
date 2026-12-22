@@ -377,6 +377,16 @@ def _v31(c) -> None:
     c.execute("PRAGMA user_version = 31")
 
 
+def _v32(c) -> None:
+    # v32: 이력 목록 조회용 덮개 색인(2026-12-22). 이 열들은 큰 transcript 뒤에 저장돼 표를 훑으면 느리다.
+    # 앞 색인은 history_revision, 뒤 색인은 distill_excluded_names가 표를 읽지 않고 답하게 한다 —
+    # 두 쿼리가 읽는 items 열을 늘리면 색인에도 넣는다(tests/test_history_speed.py가 확인).
+    c.execute("CREATE INDEX IF NOT EXISTS idx_items_revision ON items("
+              "indexed_at, is_read, bookmark, distill, title_ko, summary_path)")
+    c.execute("CREATE INDEX IF NOT EXISTS idx_items_channel_names ON items(channel_url, channel, uploader)")
+    c.execute("PRAGMA user_version = 32")
+
+
 MIGRATIONS = [
     (1, _v1),
     (2, _v2),
@@ -408,4 +418,5 @@ MIGRATIONS = [
     (29, _v29),
     (30, _v30),
     (31, _v31),
+    (32, _v32),
 ]

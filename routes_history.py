@@ -63,7 +63,7 @@ def get_history():
             return yt_core._json({"revision": revision, "unchanged": True})
         items = (db.search(q, unread_only=unread_only)
                  if q else db.list_history_items(unread_only=unread_only))
-        revision = db.history_revision()
+        # revision은 목록을 읽기 전 값을 준다 — 그 사이 바뀌면 다음 확인 때 다시 받는다.
         _attach_thumb_versions(items)
     except Exception:
         items = []
