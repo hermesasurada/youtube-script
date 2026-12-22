@@ -142,3 +142,15 @@ def test_title_runner_drops_unknown_grok_effort(monkeypatch):
     assert seen["effort"] == "default" and seen["purpose"] == "title" and seen["title"] == "label"
     yt_titles._TITLE_TR_PROVIDERS["gpt"]("p", "label", None, "xhigh", purpose="brief")
     assert seen["family"] == "gpt" and seen["effort"] == "xhigh" and seen["purpose"] == "brief"
+
+
+def test_codex_failure_reason_comes_from_events_and_counts_as_usage_limit(monkeypatch, tmp_path):
+    import cm_health
+    fake = tmp_path / "codex"
+    fake.write_text("#!/bin/sh\ncat >/dev/null\necho '{\"type\":\"thread.started\"}'\n"
+                    "echo '{\"type\":\"turn.failed\",\"error\":{\"message\":\"You hit your usage limit.\"}}'\nexit 1\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("CODEX_BIN", str(fake))
+    r = llm_gateway.run_codex_prompt("P", model="m", timeout=10)
+    assert (r.returncode, r.stderr) == (1, "You hit your usage limit.")
+    assert cm_health._is_systemic(r.stderr)

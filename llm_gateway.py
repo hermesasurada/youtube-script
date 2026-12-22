@@ -588,10 +588,17 @@ def run_codex_prompt(
                 final = _codex_final_from_events(result.stdout)
             except Exception:  # noqa: BLE001
                 final = ""
+        stderr = result.stderr
+        if result.returncode != 0 and not result.timed_out:
+            # 사유(사용량 한도 등)는 stdout 이벤트에 온다. 호출처의 실패 기록과 한도 판별(cm_health)이 stderr를 본다.
+            try:
+                stderr = llm_log.codex_failure(result.stdout, result.stderr) or result.stderr
+            except Exception:  # noqa: BLE001
+                pass
         return ProcessResult(
             result.returncode,
             final or result.stdout,
-            result.stderr,
+            stderr,
             timed_out=result.timed_out,
             events=result.stdout,
         )
