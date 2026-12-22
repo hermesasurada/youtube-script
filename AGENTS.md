@@ -230,7 +230,7 @@ YouTube 영상을 전사(whisper.cpp)하고 한국어로 요약·캡처해 서�
 
 - **캡처 전용 모델 설정은 없다**(사용자 결정). `/keyframes`가 순서를 받지 않으면 `yt_models._capture_order`가 요약 파일의 `SUMMARY_MODEL` 마커로 그 영상을 요약한 모델을 먼저 쓰고, 실패하면 요약 슬롯 순서(중복 제거, vision 가능 모델만)로 넘긴다. 자동모니터·수동 캡처·재요약 배치가 모두 이 경로다.
 - `monitor_settings.capture_models` 열은 남아 있지만 읽지 않는다. **캡처에는 추론 수준을 두지 않는다**(판정은 같고 시간만 는다).
-- **비전에서 Claude Opus는 Sonnet으로 바꿔 부른다**: `_capture_order`가 Opus를 `VISION_OPUS_TO`(env `YT_VISION_OPUS_TO`, 기본 claude-sonnet-5-5)로 바꾼다. 순서를 못 받았거나 요약 슬롯에 vision 모델이 없으면 `VISION_MODEL`(claude-sonnet-5-5). 되돌리기는 `YT_VISION_OPUS_TO=`(빈 값)·`VISION_MODEL=opus`.
+- **비전에서 Claude Opus는 Sonnet으로 바꿔 부른다**: `_capture_order`가 Opus를 `VISION_OPUS_TO`(env `YT_VISION_OPUS_TO`, 기본 claude-sonnet-5-6)로 바꾼다. 순서를 못 받았거나 요약 슬롯에 vision 모델이 없으면 `VISION_MODEL`(claude-sonnet-5-6). 되돌리기는 `YT_VISION_OPUS_TO=`(빈 값)·`VISION_MODEL=opus`.
 - 비전 Claude CLI 호출은 `DISABLE_PROMPT_CACHING=1`·`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` 환경으로 돈다(`_vision_claude_env`). 이미지 Read 도구가 필요해 cli_minimal 인자는 붙이지 못한다. 비상 스위치 `HERMES_CLI_NO_CACHE=0`·`HERMES_CLI_AUTO_MEMORY=1`. 이미지를 `-i`로 첨부하는 Codex 호출에는 최소 구성을 붙인다.
 - 비전 입력 토큰은 이미지가 대부분이다. 모델 간 비교는 input+cache_read+cache_write 합으로 한다.
 - **장면전환 프레임은 장면이 끝나기 직전(다음 장면 0.7초 전) 프레임으로 바꾼다**(`_settle_scene_frames`) — 슬라이드는 제목만 띄운 채 시작해 채워진다. 2초 미만 장면은 그대로, 끄려면 `SCENE_SETTLE=0`. 교체는 **후보 상한 뒤에 뽑힌 장면에만** 한다(전 장면을 select 식 하나에 넣으면 ffmpeg가 프레임을 하나도 내지 않는다).
