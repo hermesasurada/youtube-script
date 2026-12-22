@@ -10,7 +10,7 @@ yt 서버는 이 맥과 Tailscale에서만 열리고(lan_guard), 영상을 누�
   헤드리스 크롬이 yt 서버의 `/collection/<slug>/public-render`를 열어 결과를 넘긴다. 그래서 yt 서버가 떠 있어야 한다.
 - 올리는 곳: hermes-blogger의 R2 버킷(`~/.hermes/r2.env`) 아래 `c/`. r2.dev 공개 주소는 폴더 주소에 index.html을
   붙여 주지 않으므로 링크는 모두 `…/index.html`처럼 파일까지 적는다.
-- 자동 갱신: 채널 모니터(launchd 20분)가 매 주기 끝에 `sync_if_changed()`를 부른다. 요약·번역 제목·제외 용어·
+- 자동 갱신: 채널 모니터(launchd 10분)가 매 주기 끝에 `sync_if_changed()`를 부른다. 요약·번역 제목·제외 용어·
   화면 코드가 바뀐 모음만 다시 만들고, 내용이 바뀐 파일만 올린다(`res/public/manifest.json`).
 
 수동 실행: `.venv/bin/python -m collection_publish [--force] [--local]`

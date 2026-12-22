@@ -99,14 +99,14 @@ Gemini 전사 슬롯은 `yt_asr.py`(`GEMINI_FREE_ENV`·`GEMINI_FREE_API_KEY`·`G
 | `CLAUDE_BIN` | (자동탐색) | claude CLI 경로(미설정 시 호출 때마다 최신 설치본 탐색) |
 | `CLAUDE_TIMEOUT` | 900 | 요약 Claude CLI wall-clock 제한(초) |
 | `CODEX_BIN` / `GPT_MODEL` / `GPT_TIMEOUT` | (자동탐색) / gpt-6-astra / 900 | GPT 요약·폴백용 Codex CLI 경로·모델·제한(초) |
-| `VISION_MODEL` | opus | 키프레임 분류·캡션 모델 (Claude) |
+| `VISION_MODEL` | claude-sonnet-5-5 | 키프레임 분류·캡션 모델 (Claude) |
 | `GROK_MODEL` | (빈 값) | Grok 폴백 모델. **비우면 `-m` 없이 grok CLI 기본 모델**을 쓴다(CLI 업데이트를 자동으로 따라감) |
 | `GROK_VISION_FALLBACK` / `GROK_VISION_MODEL` | 1 / (빈 값) | 비전 Claude 3회 실패 시 Grok 폴백(모델은 요약과 동일 기조 — 비우면 CLI 기본) |
 | `VIDEO_MAXH` / `FRAME_WIDTH` | 1080 / 1708 | 다운로드 최대 높이 / 프레임 가로폭 |
 | `SCENE_THRESHOLD` | 0.3 | ffmpeg 장면전환 임계값([0,1] clamp) |
 | `MAX_CANDIDATES` / `MIN_GAP` | 40 / 6 | 후보 프레임 상한 / 근접 중복 제거 간격(초) |
 | `MAX_VISUAL_TARGETS` / `TARGET_WINDOW` / `TARGET_INTERVAL` | 12 / 3 / 2 | 전사의 시각 자료 언급 목표 수 / 목표 전후 탐색 범위(초) / 주변 프레임 간격(초) |
-| `MAX_FRAMES_PER_SECTION` | 3 | 점수 판정된 최종 캡처의 소제목별 상한 |
+| `MAX_FRAMES_PER_SECTION` | 4 | 점수 판정된 최종 캡처의 소제목별 상한 |
 | `PROBE_TIMEOUT` / `FFMPEG_TIMEOUT` / `VISION_TIMEOUT` | 30 / 600 / 300 | subprocess 타임아웃(초) |
 | `MONITOR_MAX_PIPELINE_ATTEMPTS` | 5 | 자동 처리 최대 시도 횟수 |
 | `MONITOR_RETRY_BASE_SEC` | 1200 | 파이프라인 실패 재시도 간격(20분 고정) |
