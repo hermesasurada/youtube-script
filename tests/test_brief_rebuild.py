@@ -92,11 +92,11 @@ def test_app_retries_once_then_drops_empty_heading(monkeypatch):
     calls = []
 
     def fake(prompt, label, model, effort, purpose="title"):
-        calls.append((model, purpose))
+        calls.append((model, effort, purpose))
         return "- 하나뿐", ""
     monkeypatch.setitem(yt_titles._TITLE_TR_PROVIDERS, "opus", fake)
-    out = yt_summary._rebuild_brief(EMPTY, "opus", "m", "t")
-    assert calls == [("m", "brief"), ("m", "brief")]                 # 한 번만 다시 시도
+    out = yt_summary._rebuild_brief(EMPTY, "opus", "m", "t", effort="low")
+    assert calls == [("m", "low", "brief")] * 2                      # 요약과 같은 추론레벨, 한 번만 다시 시도
     assert "한눈 요약" not in out and "## 3. 핵심 내용" in out        # 빈 카드를 남기지 않는다
     assert yt_summary._rebuild_brief(DOC, "opus", "m", "t") == DOC           # 불릿이 있던 옛 형식은 그대로
 

@@ -204,11 +204,11 @@ def _reindex_summary(save_path: str) -> None:
 
 
 def _rebuild_brief(body: str, family: str, model: str | None, title: str | None,
-                   enabled: bool = True) -> str:
+                   enabled: bool = True, effort: str = "default") -> str:
     """한눈 요약을 완성된 본문에서 뽑아 채운다 — 소제목 하나당 불릿 하나(2026-11-02 사용자 지시).
 
     첫 호출은 핵심 내용만 쓴다. 한눈 요약은 머리글과 함께 그 앞에 넣는다.
-    요약을 낸 모델(계열·구체 모델, 추론 기본값)로 한 번 더 부르고, 실패·불릿 수 불일치·한자 누출이면
+    요약을 낸 모델과 추론레벨(2026-12-22 사용자 지시)로 한 번 더 부르고, 실패·불릿 수 불일치·한자 누출이면
     한 번만 다시 시도한다. 그래도 안 되면 빈 머리글만 걷어 내고 요약은 그대로 저장한다 — 요약 저장을
     막지 않는다. 비상 스위치 YT_BRIEF_REBUILD=0(이때는 한눈 요약 없이 저장)."""
     if not enabled:          # 6분 이하 영상은 한눈 요약을 만들지 않는다(summary_policy, 2026-11-16 정정)
@@ -222,7 +222,7 @@ def _rebuild_brief(body: str, family: str, model: str | None, title: str | None,
             return brief_rebuild.drop_empty(body)
         prompt, n = built
         for attempt in (1, 2):
-            out, err = call(prompt, title or "한눈 요약", model, "default", purpose="brief")
+            out, err = call(prompt, title or "한눈 요약", model, effort, purpose="brief")
             bullets = brief_rebuild.parse(out, n) if not err else None
             if not bullets:
                 log.warning("한눈 요약 생성 실패 %d/2(%s): %s", attempt, family,
@@ -290,14 +290,14 @@ def _clean_summary(text: str) -> str:
 
 
 def _assemble_summary(body: str, meta: dict | None, family: str, model: str | None,
-                      title: str | None, brief: bool) -> tuple[str, str]:
+                      title: str | None, brief: bool, effort: str = "default") -> tuple[str, str]:
     """네 가지 생성 경로의 공통 저장 형식. 모델 응답을 검증한 다음 원제와 표를 붙인다."""
     core, issues = summary_format.inspect_body(body, meta or {})
     if not core:
         return "", "요약 형식 아님(" + ", ".join(issues) + ")"
     if issues:
         log.warning("요약 구조 경고 (%s, %s): %s", model or family, title, ", ".join(issues))
-    core = _rebuild_brief(core, family, model, title, brief)
+    core = _rebuild_brief(core, family, model, title, brief, effort)
     return summary_format.header(meta or {}, title or "제목 없음") + core, ""
 
 
@@ -507,7 +507,7 @@ def _summarize_ordered(prompt: str, save_path: str | None, model_order=None,
 
             body = _prepare_summary_body(outcome.text)
             if not error_msg and body:
-                body, error_msg = _assemble_summary(body, meta, "opus", slot_model, title, brief)
+                body, error_msg = _assemble_summary(body, meta, "opus", slot_model, title, brief, effort)
             if not error_msg and body:
                 label = yt_models._model_label(used_model or slot_model)
                 full, save_err = save_full(body, label)
@@ -555,7 +555,7 @@ def _summarize_ordered(prompt: str, save_path: str | None, model_order=None,
                 else:
                     body, err = "", f"한자·이질 문자 누출({len(leaks)}건) — 재요청 후에도 남음"
         if body:
-            body, err = _assemble_summary(body, meta, key, slot_model, title, brief)
+            body, err = _assemble_summary(body, meta, key, slot_model, title, brief, effort)
         if not body:
             failures.append(f"{label}: {err or '빈 응답'}")
             log.warning("summarize %s 실패 → 다음 모델: %s", key, failures[-1])
