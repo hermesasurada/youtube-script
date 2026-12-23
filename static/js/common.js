@@ -2438,7 +2438,6 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
      그리고, 여기서는 상태·저장만 맡는다.
      요약: 슬롯 1~5개(슬롯마다 구체 모델+추론 수준, 같은 계열 여러 번 가능), 라운드로빈.
      캡처는 따로 고르지 않는다 — 그 영상을 요약한 모델이 맡는다(서버 app._capture_order).
-     제목 번역: 모델+추론 한 칸(2026-09-29 사용자 지시). 실패한 묶음은 요약 슬롯 순번으로 넘어간다.
      인명 확인: 판별·검색(웹) 두 칸(2026-10-08 사용자 지시). Claude·GPT만, 빈 값 = 모듈 기본값.
      전사: 우선순위 슬롯 1~5칸(2026-12-11 사용자 지시, 12-13 3→5칸) — 카탈로그 전사 목록(whisper·Gemini 무료·유료·Cohere). 1번이 먼저, 실패하면 다음 칸.
      60분 이상 영상은 Gemini 무료 칸을 건너뛴다(서버 yt_asr.plan). */
@@ -2446,7 +2445,6 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
     slots: [], nextIndex: 0, limits: { min: 1, max: 5 },
     options: [], notes: [], status: '',
     efforts: [],
-    titleModel: '', titleEffort: 'default',
     // 인명 확인 — 빈 문자열 = 기본값(name_resolver.default_choice, 예: Haiku 5.5)
     name: { detect: { model: '', effort: '' }, lookup: { model: '', effort: '' } },
     nameOptions: [], nameDefault: { model: '', effort: 'default', label: 'Haiku 5.5' },
@@ -2462,8 +2460,6 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
     if (d.model_options) _mm.options = d.model_options;
     if (d.reasoning_options) _mm.efforts = d.reasoning_options;
     if (d.model_notes) _mm.notes = d.model_notes;
-    if (d.title_model) _mm.titleModel = d.title_model;
-    if (d.title_effort) _mm.titleEffort = d.title_effort;
     if (Array.isArray(d.name_model_options)) _mm.nameOptions = d.name_model_options;
     if (d.name_model_default) _mm.nameDefault = d.name_model_default;
     if (Array.isArray(d.transcribe_slots)) _mm.tr.slots = d.transcribe_slots.slice();
@@ -2479,7 +2475,7 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
   function mmFields(d) {
     const out = {};
     ['summary_slots', 'summary_next_index', 'slot_limits',
-     'model_options', 'reasoning_options', 'model_notes', 'title_model', 'title_effort',
+     'model_options', 'reasoning_options', 'model_notes',
      'name_model_options', 'name_model_default', 'name_detect_model', 'name_detect_effort',
      'name_lookup_model', 'name_lookup_effort',
      'transcribe_slots', 'transcribe_options', 'transcribe_limits', 'transcribe_free_max_min']
@@ -2487,28 +2483,7 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
     return out;
   }
 
-  /** 제목 번역 행 — 공통 디자인(.msel-block/.msel-row)으로 그리는 yt 고유 블록. */
-  function mmTitleBlock() {
-    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
-      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    const opt = (v, label, cur, dis) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}${dis ? ' disabled' : ''}>${esc(label)}</option>`;
-    const choices = _mm.options.filter(o => o.provider !== 'local');
-    const MS = global.ModelSelector;
-    let models = MS.modelOptions(choices, _mm.titleModel, { disabled: o => o.enabled === false });
-    if (!choices.some(o => o.value === _mm.titleModel)) models = opt(_mm.titleModel, _mm.titleModel + ' (기존 설정·선택 불가)', _mm.titleModel, true) + models;
-    const hit = choices.find(o => o.value === _mm.titleModel);
-    let levels = hit && hit.reasoning ? _mm.efforts.filter(e => hit.reasoning.includes(e.value)) : _mm.efforts;
-    if (!levels.some(e => e.value === _mm.titleEffort)) levels = levels.concat([{ value: _mm.titleEffort, label: _mm.titleEffort + ' (기존 설정)' }]);
-    return `<section class="msel-block">`
-      + `<div class="msel-head"><strong>제목 번역</strong><span class="msel-tag">먼저 받음</span></div>`
-      + `<div class="msel-row" style="grid-template-columns:minmax(0,1fr) 104px">`
-      + `<select id="mmTitleModel" aria-label="제목 번역 모델">${models}</select>`
-      + `<select id="mmTitleEffort" aria-label="제목 번역 추론 수준">${levels.map(e => opt(e.value, e.label, _mm.titleEffort)).join('')}</select></div>`
-      + `<p class="msel-hint">외국어 제목을 한국어로 옮기는 모델. 실패한 묶음만 요약 슬롯 순번으로 넘긴다(추론 기본값).</p>`
-      + `</section>`;
-  }
-
-  /** 인명 확인 블록 — 판별·검색(웹) 두 행. 제목 번역 행과 같은 모양, 맨 위는 '기본값' 선택지. */
+  /** 인명 확인 블록 — 판별·검색(웹) 두 행. 맨 위는 '기본값' 선택지. */
   function mmNameBlock() {
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
       ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -2516,7 +2491,8 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
     const choices = _mm.nameOptions;
     const row = (kind, label) => {
       const cur = _mm.name[kind];
-      let models = opt('', `기본값 (${_mm.nameDefault.label || 'Haiku 5.5'})`, cur.model)
+      let models = global.ModelSelector.selectHead(choices)
+        + opt('', `기본값 (${_mm.nameDefault.label || 'Haiku 5.5'})`, cur.model)
         + global.ModelSelector.modelOptions(choices, cur.model, { disabled: o => o.enabled === false });
       if (cur.model && !choices.some(o => o.value === cur.model)) models += opt(cur.model, cur.model + ' (기존 설정·선택 불가)', cur.model, true);
       let levels;
@@ -2552,7 +2528,7 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
       if (!t.options.some(o => o.value === value)) models = `<option value="${esc(value)}" selected disabled>${esc(value)} (기존 설정·선택 불가)</option>` + models;
       return `<div class="msel-row has-remove${i === 0 ? ' is-next' : ''}" style="grid-template-columns:20px minmax(0,1fr) 22px">`
         + `<span class="msel-step">${i + 1}</span>`
-        + `<select data-mmtr="model" data-index="${i}" aria-label="전사 ${i + 1}번 슬롯 모델">${models}</select>`
+        + `<select data-mmtr="model" data-index="${i}" aria-label="전사 ${i + 1}번 슬롯 모델">${MS.selectHead(t.options)}${models}</select>`
         + `<button type="button" class="msel-remove" data-mmtr="remove" data-index="${i}"${t.slots.length > t.limits.min ? '' : ' disabled'}`
         + ` aria-label="전사 ${i + 1}번 슬롯 빼기" title="슬롯 빼기">×</button></div>`;
     }).join('');
@@ -2574,7 +2550,7 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
       slots: _mm.slots, nextIndex: _mm.nextIndex, limits: _mm.limits,
       versions: _mm.options, efforts: _mm.efforts,
       hint: '영상마다 시작 슬롯을 한 칸씩 넘기고, 실패하면 다음 슬롯이 받는다. 같은 모델을 여러 슬롯에 두면 그만큼 자주 먼저 쓰인다(실패 폴백에서는 같은 모델을 다시 부르지 않는다).',
-      status: _mm.status, notes: _mm.notes, extra: mmTranscribeBlock() + mmNameBlock(),   // 제목 번역 행은 2026-11-07 제거(LLM 제목 번역 중단)
+      status: _mm.status, notes: _mm.notes, extra: mmTranscribeBlock() + mmNameBlock(),
     }, {
       onSlotModel(i, value) {
         mmSave(() => { const option = _mm.options.find(o => o.value === value);
@@ -2605,7 +2581,7 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
       if (![...select.options].some(o => o.value === current)) {
         const preserved = new Option(current + ' (기존 설정·선택 불가)', current, true, true);
         preserved.disabled = true;
-        select.prepend(preserved);
+        select.insertBefore(preserved, select.querySelector('optgroup, option'));   // 첫 자식은 표지용 button(selectHead)
       }
       [...select.options].forEach(o => {
         const choice = choices.find(c => c.value === o.value);
@@ -2627,17 +2603,6 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
         }
       };
     });
-    const tModel = _mm.root.querySelector('#mmTitleModel');
-    const tEffort = _mm.root.querySelector('#mmTitleEffort');
-    if (tModel) tModel.onchange = () => mmSave(() => {
-      const hit = _mm.options.find(o => o.value === tModel.value);
-      _mm.titleModel = tModel.value;
-      if (hit && hit.reasoning && !hit.reasoning.includes(_mm.titleEffort)) {
-        _mm.titleEffort = 'default';
-        _mm.status = '모델에 맞게 추론 수준을 기본값으로 변경했습니다';
-      }
-    });
-    if (tEffort) tEffort.onchange = () => mmSave(() => { _mm.titleEffort = tEffort.value; });
     ['detect', 'lookup'].forEach(kind => {
       const nModel = _mm.root.querySelector(`#mmName_${kind}_model`);
       const nEffort = _mm.root.querySelector(`#mmName_${kind}_effort`);
@@ -2658,15 +2623,14 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
 
   /** 변경을 적용하고 바로 저장한다. 실패하면 적용 전 상태로 되돌린다. */
   async function mmSave(mutate) {
-    const snapshot = JSON.stringify([_mm.slots, _mm.titleModel, _mm.titleEffort, _mm.name, _mm.tr.slots]);
+    const snapshot = JSON.stringify([_mm.slots, _mm.name, _mm.tr.slots]);
     _mm.status = '';
     mutate();
     const adjustment = _mm.status;
     _mm.status = '저장 중…';
     mmRender();
     _mm.root.querySelectorAll('select, button').forEach(el => { el.disabled = true; });
-    const body = { summary_slots: _mm.slots, title_model: _mm.titleModel, title_effort: _mm.titleEffort,
-                   transcribe_slots: _mm.tr.slots };
+    const body = { summary_slots: _mm.slots, transcribe_slots: _mm.tr.slots };
     ['detect', 'lookup'].forEach(k => {
       body['name_' + k + '_model'] = _mm.name[k].model;
       body['name_' + k + '_effort'] = _mm.name[k].effort;
@@ -2681,7 +2645,7 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
       _mm.status = adjustment || '저장됨';
       if (_mm.onSaved) _mm.onSaved(d);
     } catch (e) {
-      [_mm.slots, _mm.titleModel, _mm.titleEffort, _mm.name, _mm.tr.slots] = JSON.parse(snapshot);
+      [_mm.slots, _mm.name, _mm.tr.slots] = JSON.parse(snapshot);
       _mm.status = '저장 실패';
       alert('모델 설정 저장 실패: ' + e.message);
     } finally {
