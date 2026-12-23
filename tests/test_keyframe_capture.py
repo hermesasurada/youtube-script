@@ -118,6 +118,23 @@ def test_download_permanent_error_is_not_retried(fake_ydl, tmp_path):
     assert len(_FakeYDL.calls) == 1
 
 
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg 없음")
+def test_target_and_comparison_frames_carry_their_real_time(tmp_path, monkeypatch):
+    video = tmp_path / "v.mkv"
+    subprocess.run([kf_base.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i",
+                    "color=c=black:s=160x90:r=10:d=24,format=gray,geq=lum='floor(T*10+0.01)'",
+                    "-pix_fmt", "gray", "-c:v", "ffv1", str(video)], check=True)      # 밝기 = 0.1초 단위 시각
+    assert [f[7200] for f in kf_frames._read_gray_seconds(str(video))[:4]] == [0, 10, 20, 30]
+    monkeypatch.setattr(kf_base, "FRAME_WIDTH", 160)
+    monkeypatch.setattr(kf_base, "SCENE_SETTLE", False)
+    monkeypatch.setattr(kf_base, "HOLD_SETTLE", False)
+    pairs = kf_frames.extract_candidates(str(video), str(tmp_path / "f"), [10.0])
+    targets = [(ts, p) for ts, p in pairs if os.path.basename(p).startswith("target_")]
+    assert len(targets) >= 3
+    for ts, path in targets:
+        assert abs(_brightness(path) / 10 - ts) <= 0.2
+
+
 def _slide(*boxes, bg=240):
     """배경 위에 어두운 사각형(열 범위, 행 범위)을 그린 160×90 프레임."""
     px = bytearray([bg]) * kf_frames._HOLD_PIXELS
@@ -135,43 +152,117 @@ def _timeline(*spans):
     return [frame for frame, seconds in spans for _ in range(seconds)]
 
 
+def _holds(frames):
+    changes = [kf_frames._block_changes(a, b) for a, b in zip(frames, frames[1:])]
+    layout = kf_frames._layout(frames, changes)
+    return kf_frames._find_holds(changes, layout.watched), layout
+
+
+def _settled(ts, frames):
+    return kf_frames._settled_second(ts, frames, *_holds(frames))
+
+
 def test_frame_moves_to_the_finished_slide():
     frames = _timeline((_slide(TITLE), 10), (_slide(TITLE, LEFT), 10),
                        (_slide(TITLE, LEFT, RIGHT), 10), (_slide(OTHER), 10))
-    holds = kf_frames._find_holds(frames)
-    assert kf_frames._settled_second(12, frames, holds) == 28        # 오른쪽 패널까지 채워진 뒤, 다음 장표 전
-    assert kf_frames._settled_second(2, frames, holds) == 28
+    assert _settled(12, frames) == 28        # 오른쪽 패널까지 채워진 뒤, 다음 장표 전
+    assert _settled(2, frames) == 28
 
 
 def test_frame_stays_when_next_screen_is_a_new_slide():
     frames = _timeline((_slide(TITLE, LEFT), 20), (_slide(OTHER), 20))
-    assert kf_frames._settled_second(5, frames, kf_frames._find_holds(frames)) is None
+    assert _settled(5, frames) is None
 
 
 def test_moving_scene_does_not_jump_to_a_different_slide():
     """사람이 말하는 동안(정지 없음)의 프레임이 뒤에 나오는 다른 슬라이드로 바뀌면 안 된다."""
     moving = [_slide((10 + i, 40 + i, 20, 70)) for i in range(40)]
     frames = moving + _timeline((_slide(OTHER), 20))
-    assert kf_frames._settled_second(5, frames, kf_frames._find_holds(frames)) is None
+    assert _settled(5, frames) is None
 
 
 def test_finished_screen_held_for_a_long_time_does_not_move():
     frames = _timeline((_slide(TITLE, LEFT), 600))
-    assert kf_frames._settled_second(10, frames, kf_frames._find_holds(frames)) is None
+    assert _settled(10, frames) is None
 
 
 def test_wait_is_capped(monkeypatch):
     monkeypatch.setattr(kf_base, "HOLD_MAX_WAIT", 30)
     frames = _timeline((_slide(TITLE), 10), (_slide(TITLE, LEFT), 10), (_slide(TITLE, LEFT, RIGHT), 100))
-    settled = kf_frames._settled_second(0, frames, kf_frames._find_holds(frames))
+    settled = _settled(0, frames)
     assert settled == 30                                      # 40초 뒤 더 채워지는 것까지 기다리지 않는다
 
 
 def test_constantly_moving_video_has_no_holds():
     frames = [bytes([(i * 37) % 256]) * kf_frames._HOLD_PIXELS for i in range(30)]
-    assert kf_frames._find_holds(frames) == []
+    assert _holds(frames)[0] == []
 
 
 def test_analysis_failure_keeps_original_frames(tmp_path):
     pairs = [(1.0, "a.jpg"), (2.0, "b.jpg")]
     assert kf_frames._settle_unfinished_frames(str(tmp_path / "없음.mp4"), str(tmp_path), pairs) == pairs
+
+
+def test_changing_subtitles_do_not_hide_the_finished_slide():
+    frames = []
+    for sec in range(40):
+        boxes = [TITLE, LEFT] + ([RIGHT] if sec >= 10 else [])
+        width = 30 + (sec // 2 * 17) % 60                       # 2초마다 바뀌는 자막
+        frames.append(_slide(*boxes, (80 - width // 2, 80 + width // 2, 76, 84)))
+    assert _settled(5, frames) == 38
+
+
+def test_presenter_window_does_not_hide_the_finished_slide():
+    frames = []
+    for sec in range(40):
+        boxes = [TITLE, LEFT] + ([(80, 110, 25, 45)] if sec >= 10 else [])
+        frames.append(_slide(*boxes, (125 + sec % 2 * 8, 140 + sec % 2 * 8, 50, 70)))   # 늘 움직이는 얼굴
+    assert _settled(5, frames) == 38
+
+
+def test_finished_scene_is_not_swapped_for_the_next_scene():
+    """장면 끝 프레임 바로 뒤에 멈춘 다음 장면이 와도 바꿔치기하지 않는다."""
+    frames = _timeline((_slide(TITLE, LEFT, RIGHT), 20), (_slide(OTHER), 20))
+    assert _settled(19, frames) is None
+
+
+def test_fixed_side_panel_does_not_make_different_slides_look_the_same():
+    panel = [(110, 160, y, y + 6) for y in range(0, 70, 8)]     # 늘 같은 채널 패널
+    frames = _timeline((_slide((10, 60, 10, 14), *panel), 20), (_slide((10, 60, 30, 34), *panel), 20))
+    assert _settled(5, frames) is None
+
+
+def test_changing_demo_area_is_not_replaced_by_a_later_moment():
+    """가운데 시연 화면이 계속 바뀌면 주변이 멈춰 있어도 다른 순간으로 옮기지 않는다."""
+    frames = [_slide((40 + sec % 5 * 14, 54 + sec % 5 * 14, 20, 60)) for sec in range(60)]
+    assert _settled(5, frames) is None
+
+
+def test_scene_files_sort_in_time_order_past_a_thousand(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(kf_frames, "_probe_duration", lambda v: 0.0)
+
+    def fake_run(cmd, **kw):
+        seen.append(cmd[-1])
+        raise subprocess.TimeoutExpired(cmd, 1)
+
+    monkeypatch.setattr(kf_frames.subprocess, "run", fake_run)
+    kf_frames.extract_candidates("v.mp4", str(tmp_path / "f"))
+    pattern = next(os.path.basename(p) for p in seen if "scene_" in p)
+    assert sorted([pattern % 1000, pattern % 101]) == [pattern % 101, pattern % 1000]
+
+
+def test_long_slide_between_fast_cuts_keeps_a_candidate():
+    """컷이 잦은 구간에 후보가 몰려도 장표 하나를 오래 띄운 구간이 비지 않는다."""
+    scenes = [(float(t), f"scene_{t:05d}.jpg") for t in [*range(0, 40, 2), *range(200, 240, 2)]]
+    uniform = [(float(t), f"iv_{t:03d}.jpg") for t in range(10, 240, 20)]
+    out = kf_frames._fill_time_gaps(scenes, uniform, 40)
+    times = [t for t, _ in out]
+    assert len(out) == len(scenes) and times == sorted(times)
+    assert max(b - a for a, b in zip(times, times[1:])) <= 40
+
+
+def test_gap_filling_never_drops_transcript_targets():
+    targets = [(float(t), f"target_{t:03d}.jpg") for t in range(0, 20, 2)]
+    out = kf_frames._fill_time_gaps(targets + [(200.0, "iv_9.jpg")], [(100.0, "iv_5.jpg")], 40)
+    assert [x for x in out if "target_" in x[1]] == targets
