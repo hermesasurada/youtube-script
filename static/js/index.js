@@ -1,14 +1,7 @@
-/* 유튜브 스크립트 PC 화면 — 화면 상태·프롬프트·각주 제외 용어·설정 창·캡처 상태 배지·탭.
-   전역 범위를 함께 쓰는 일반 스크립트다. templates/index.html이 index.js → index-history → index-queue → index-run →
-   index-urlqueue → index-summary → index-boot 순서로 읽는다(2026-11-17 index.js에서 분리). */
+/* 유튜브 스크립트 PC 화면 — 화면 상태·프롬프트·각주 제외 용어·설정 창·캡처 상태 배지·표시 도우미.
+   전역 범위를 함께 쓰는 일반 스크립트다. templates/index.html이 index.js → index-history → index-queue →
+   index-summary → index-boot 순서로 읽는다(2026-11-17 index.js에서 분리). */
 const DEFAULT_PROMPT = (typeof __DEFAULT_PROMPT__ !== 'undefined') ? __DEFAULT_PROMPT__ : "다음 전사 텍스트를 한국어로 핵심만 간결히 요약해 주세요.";
-
-let currentJobId    = null;
-let currentTxtPath  = null;   // 전사 md 경로(요약 호출에 사용; 잡 ID와 분리)
-let activeTab       = 'history';
-let saveTimer       = null;
-let currentSource   = 'url';
-let selectedFilePath = '';
 
 /* ── Prompt persistence (사이드바 팝업) ── */
 async function loadSavedPrompt() {
@@ -202,14 +195,20 @@ async function _pollKfStatus() {
   } catch { /* 무시 */ }
 }
 
-/* ── Tab switching ── */
-function switchTab(name) {
-  activeTab = name;
-  ['log', 'result', 'summary', 'history'].forEach(t => {
-    document.getElementById('tab-' + t + '-btn').classList.toggle('active', t === name);
-    document.getElementById('pane-' + t).classList.toggle('active', t === name);
-  });
-  if (name === 'result')  document.getElementById('result-badge').classList.remove('visible');
-  if (name === 'summary') document.getElementById('summary-badge').classList.remove('visible');
-  if (name === 'history') loadHistory();   // revision만 확인하고 바뀐 경우에만 목록 재수신
+/* ── 표시 도우미 ── */
+function fmtDurKo(secs) {
+  if (!secs) return '—';
+  const h = Math.floor(secs / 3600), m = Math.floor((secs % 3600) / 60), s = Math.floor(secs % 60);
+  if (h > 0) return `${h}시간 ${m}분 ${s}초`;
+  if (m > 0) return `${m}분 ${s}초`;
+  return `${s}초`;
 }
+
+function fmtDate(d) {
+  if (!d) return '—';
+  const s = String(d);
+  if (/^\d{8}$/.test(s)) return s.slice(0,4) + '/' + s.slice(4,6) + '/' + s.slice(6,8);
+  return s.replace(/-/g, '/');
+}
+
+function esc(s) { return YS.escapeHtml(s); }   // 공유 모듈로 일원화(따옴표까지 이스케이프 — 텍스트 노드 안전)

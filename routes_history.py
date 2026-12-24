@@ -1,4 +1,4 @@
-"""라우트: 이력(/history/*, /info)과 블로그 발행·삭제.
+"""라우트: 이력(/history/*)과 블로그 발행·삭제.
 
 2026-11-16 리팩토링 2단계에서 app.py에서 옮겨 왔다(동작 변경 없음).
 """
@@ -9,7 +9,6 @@ import db
 from flask import request
 from yt_web import app
 import yt_core
-import yt_jobs
 import yt_blog
 import original_video
 import logging
@@ -69,15 +68,6 @@ def get_history():
         items = []
         revision = ""
     return yt_core._json({"revision": revision, "items": items})
-
-
-@app.route("/history/check")
-def history_check():
-    """영상 중복 확인: 같은 yt_id를 이미 처리한 이력이 있으면 날짜·제목 반환(추가 전 경고용)."""
-    item = db.find_by_yt_id(request.args.get("yt_id") or "")
-    if not item:
-        return yt_core._json({"exists": False})
-    return yt_core._json({"exists": True, "date": item["date"], "title": item["title"]})
 
 
 @app.route("/history/mark_read", methods=["PATCH"])
@@ -207,26 +197,6 @@ def history_explore():
         return yt_core._json({"ok": True})
     except Exception as e:
         return yt_core._json({"error": str(e)}, 500)
-
-
-@app.route("/info", methods=["POST"])
-def video_info():
-    if yt_jobs.yt_dlp is None:
-        return yt_core._json({"error": "yt-dlp not available"}, 400)
-    data = request.get_json(force=True)
-    url  = (data.get("url") or "").strip()
-    if not url:
-        return yt_core._json({"error": "URL 없음"}, 400)
-    try:
-        with yt_jobs.yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True}) as ydl:
-            info = ydl.extract_info(url, download=False)
-        return yt_core._json({
-            "title":    yt_core._nfc(info.get("title") or ""),
-            "uploader": yt_core._nfc(info.get("uploader") or info.get("channel") or ""),
-            "duration": float(info.get("duration") or 0),
-        })
-    except Exception as e:
-        return yt_core._json({"error": str(e)}, 400)
 
 
 @app.route("/history/publish-blog", methods=["POST"])

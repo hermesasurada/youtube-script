@@ -47,8 +47,8 @@ import yt_transcribe
 
 
 
-_DESKTOP_JS = ["index.js", "index-history.js", "index-queue.js", "index-run.js",
-               "index-urlqueue.js", "index-summary.js", "index-boot.js"]
+_DESKTOP_JS = ["index.js", "index-history.js", "index-queue.js",
+               "index-summary.js", "index-boot.js"]
 
 
 def _read_src(root: str, name: str) -> str:
@@ -72,7 +72,7 @@ def test_desktop_scripts_load_in_order_with_boot_last():
     assert [a for a, b in loaded] == _DESKTOP_JS and all(a == b for a, b in loaded)
     import glob
     assert sorted(os.path.basename(p) for p in glob.glob(os.path.join(root, "static/js/index*.js"))) == sorted(_DESKTOP_JS)
-    kicks = ("loadHistory()", "renderQueue();", "_applyReaderFont();", "if (!IS_REMOTE) loadSavedPrompt();")
+    kicks = ("loadHistory()", "_applyReaderFont();", "if (!IS_REMOTE) loadSavedPrompt();")
     for name in _DESKTOP_JS[:-1]:
         lines = open(os.path.join(root, "static/js", name), encoding="utf-8").read().split("\n")
         assert not [l for l in lines if l.startswith(kicks)], name
@@ -841,14 +841,10 @@ def test_db_upsert_search_delete(tmp_path, monkeypatch):
     assert any(it["title"] == "파이테스트제목 QWERTY" for it in db.list_items())
     assert any(it["title"] == "파이테스트제목 QWERTY" for it in db.search("QWERTY"))
 
-    # 중복 영상 조회(yt_id) + /history/check 엔드포인트
+    # 중복 영상 조회(yt_id)
     hit = db.find_by_yt_id("ZZTESTID01")
     assert hit and hit["title"] == "파이테스트제목 QWERTY"
     assert db.find_by_yt_id("NOPE") is None
-    c = app.app.test_client()
-    r = c.get("/history/check?yt_id=ZZTESTID01").get_json()
-    assert r["exists"] is True and r["date"] == "20260101"
-    assert c.get("/history/check?yt_id=NOPE").get_json()["exists"] is False
 
     db.delete(os.path.realpath(md))
     assert all(it["title"] != "파이테스트제목 QWERTY" for it in db.list_items())

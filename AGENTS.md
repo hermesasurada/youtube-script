@@ -54,7 +54,7 @@ YouTube 영상을 전사(whisper.cpp)하고 한국어로 요약·캡처해 서�
   - **`cm_base`가 환경 파일을 읽은 뒤에 토큰·기본값을 잡는다** — 감시기의 다른 모듈은 `cm_base`를 먼저 불러온다. 서버(`routes_channels`)는 채널 ID 확인에 `cm_detect`만 불러온다.
 - **용어 뜻 판정(`term_senses`)**: 로컬 LLM 이력 기록은 `llm_gateway`가 맡는다(`llm_track`·`local_host_label`·`llm_record_openai`). 판정 백엔드(Spark → 맥, 환경변수 `QWEN_BASE_URL`·`QWEN_MODEL`·`OMLX_*`)는 `term_senses.BACKENDS`에 있다.
 - **PC 화면 스크립트는 `index.js` + `index-*.js`**(11-17)
-  - 읽는 순서: `index.js`(상태·프롬프트·설정 창) → `index-history.js`(이력·검색조건·채널 팝업) → `index-queue.js`(진행 표시·처리 큐 팝업) → `index-run.js`(전사 시작·요약 생성·파일 창) → `index-urlqueue.js`(주소 대기열) → `index-summary.js`(요약 창·글꼴) → `index-boot.js`.
+  - 읽는 순서: `index.js`(상태·프롬프트·설정 창) → `index-history.js`(이력·검색조건·채널 팝업) → `index-queue.js`(처리 큐 팝업) → `index-summary.js`(요약 창·글꼴) → `index-boot.js`.
   - 전역 범위를 함께 쓰는 일반 스크립트라 읽는 순서가 실행 순서다. **페이지가 열릴 때 바로 도는 호출(`loadHistory()` 등)은 `index-boot.js`에만 둔다** — 앞 파일에 두면 뒤 파일이 읽히기 전에 응답이 돌아와 함수를 못 찾을 수 있다.
   - 파일을 더하면 `templates/index.html`과 `tests/test_regression._DESKTOP_JS`에 넣는다. 문자열 배선 테스트는 `_read_src(root, "static/js/index.js")`가 `index*.js` 전부를 합쳐 읽는다.
   - `common.js`는 한 IIFE라 나누지 않는다.
@@ -221,7 +221,7 @@ YouTube 영상을 전사(whisper.cpp)하고 한국어로 요약·캡처해 서�
 - 1분 미만 영상은 실제 말이 `MIN_SHORT_CHARS`(10자) 미만이면 실패 처리한다. 사유에 '음성 없는 영상'을 넣어 채널 모니터가 영구 실패로 보고 재시도하지 않는다.
 - **전사 모델은 벤치마크 순위만 보고 바꾸지 않는다.** 수동 자막이 있는 실제 yt 영상으로 CER·WER을 같은 하네스(`~/projects/llm-ab-harness/tools/asr_*.py`)로 잰다. Qwen3-ASR·Nemotron Transcribe는 이렇게 재서 보류했다(한국어 열세).
 - **다운로드 오디오 90일 보관**(사용자 결정): 전사 성공 후 mp3를 `res/audio_archive/YYYYMMDD/`로 옮기고(`yt_jobs._archive_audio`) 그때마다 90일 지난 파일을 지운다(`_prune_audio_archive`). 기한은 전사 시각 기준이다(옮길 때 파일 시각을 지금으로 맞춘다).
-  - 실패한 잡의 오디오는 계속 지운다. `/files` 목록은 res 아래 한 단계만 훑어 보관 파일이 섞이지 않는다.
+  - 실패한 잡의 오디오는 계속 지운다.
   - 조정: `AUDIO_RETENTION_DAYS`(0 = 즉시 삭제)·`AUDIO_ARCHIVE_DIR`·`KEEP_AUDIO=1`(원래 자리에 영구 보존). 보관 전 영상은 `tools/backfill_audio_archive.py --days N`으로 채운다.
   - whisper 설정 A/B는 이 보관본으로 한다.
 - **전사 전문 번역은 없다**(2026-12-09 사용자 지시로 launchd·코드·번역본·DB 테이블 모두 삭제). 되살리지 말 것.
@@ -356,7 +356,7 @@ YouTube 영상을 전사(whisper.cpp)하고 한국어로 요약·캡처해 서�
 - **카드 구성(2026-11-20 사용자 승인, PC·폰 공통)**: 제목은 번역 제목(`title_ko`, `/history` 응답에 실린다)을 크게, 원제를 아래 한 줄로(`YS.cardTitles`). 제목 검색은 원제·번역 제목 둘 다 본다. 읽은 카드는 썸네일·제목을 흐리게. 영상 길이는 `12:24`(`YS.fmtClock`), 날짜는 `26.11.20`(`YS.fmtDateShort`) — PC·폰·요약 메타가 같은 표기다. 날짜·번호·길이는 고정폭 글꼴 대신 본문 글꼴(`tabular-nums`).
 - **PC 한 페이지 카드 수는 열 수의 배수**(2026-11-21 사용자 지시 — 마지막 줄이 비지 않게): 기본 20개를 그리드 실제 열 수의 배수로 올린다(8열→24, 3열→21 — `histPageSize`). 그리드 폭이 바뀌면(`ResizeObserver`) 보던 첫 카드가 든 페이지로 다시 그린다.
 - **카드 버튼**: 밖에는 읽음(폰은 읽음·북마크, PC 북마크는 썸네일 위)과 ⋯만 둔다. 전사 보기·YouTube에서 열기·삭제는 ⋯ 메뉴(`YS.openCardMenu`, 블로그 발행 메뉴와 같은 모양)다. 요약 보기는 카드 클릭과 같아 두지 않는다.
-- **PC 상단**: 로고 줄 오른쪽에 큐·설정·프롬프트·색상 모드(`.hdr-tools`), 필터 줄에는 보기 조건(새로고침·채널·정렬·검색·증류만·북마크만·미읽음만·초기화)과 건수만 둔다. 켜진 필터는 색을 채운다. 이력/로그 탭 줄은 localhost에서만 보인다(원격은 `.remote-mode`가 숨김).
+- **PC 상단**: 로고 줄 오른쪽에 큐·설정·프롬프트·색상 모드(`.hdr-tools`), 필터 줄에는 보기 조건(새로고침·채널·정렬·검색·증류만·북마크만·미읽음만·초기화)과 건수만 둔다. 켜진 필터는 색을 채운다. 이력/로그 탭 줄과 그 뒤의 옛 수동 전사 화면(로그·전사결과·AI 요약 칸, 단계 표시, 파일 선택 창)은 2026-12-24 사용자 지시로 삭제했다 — 영상 추가는 큐 팝업에서만 한다.
 - **폰 목록**: 검색 줄 아래 한 줄(`.list-bar`)에 건수 · 켜진 필터 칩(누르면 해제) · 보기 전환(카드/목록, localStorage `ytMobileView`). 목록 보기는 썸네일을 왼쪽에 작게(카드 세로 가운데) 두고 원제·번호·북마크 버튼을 숨긴다(북마크는 ⋯ 메뉴). 검색 줄의 켜진 필터 아이콘도 색을 채운다.
 - **썸네일 사본 버전**(2026-12-07): `/thumb`은 1년 캐시라 `/history`가 항목마다 사본 mtime을 `thumb_v`로 싣고 PC·폰 카드가 `/thumb/<id>?v=<thumb_v>`로 부른다 — 사본을 다시 받으면 새 그림이 보인다. 생중계 영상은 방송 전 기본 그림이 사본으로 남을 수 있다(다시 받으면 된다). Semafor는 YouTube에서도 전 영상 썸네일이 같아 정상이다.
 - 카드 좌하단 `#<item_id>`(내부 DB id)를 클릭하면 `yt 1234` 형식으로 복사한다(카드 클릭으로 번지지 않게 캡처 단계에서 받는다).

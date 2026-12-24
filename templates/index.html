@@ -36,129 +36,43 @@
 
 <div class="workspace">
 
-  <!-- 사이드바 제거 — 수동 전사는 큐 팝업, 요약·캡처 설정은 큐/채널 단위로 이동.
-       아래 hidden input은 남은 JS 경로 호환용(요약은 항상 ON). -->
-  <input type="hidden" id="language" value="auto">
-  <input type="hidden" id="threads" value="8">
-  <input type="checkbox" id="auto-summarize" checked style="display:none">
-  <input type="checkbox" id="video-frames" checked style="display:none">
-
   <!-- ═══ Main ═══ -->
   <div class="main">
 
-    <div id="error-banner"></div>
-
-    <!-- Stage bar -->
-    <div class="stage-bar" id="stage-bar">
-      <div class="stage-bar-inner">
-        <div class="stage-item" id="st-download">
-          <i class="stage-dot">↓</i>
-          <span class="stage-lbl">다운로드</span>
-        </div>
-        <div class="stage-line" id="sl-1"></div>
-        <div class="stage-item" id="st-transcribe">
-          <i class="stage-dot">◎</i>
-          <span class="stage-lbl">전사</span>
-        </div>
-        <div class="stage-line" id="sl-2"></div>
-        <div class="stage-item" id="st-summarize">
-          <i class="stage-dot">✦</i>
-          <span class="stage-lbl">요약</span>
-        </div>
-        <div class="stage-line" id="sl-3"></div>
-        <div class="stage-item" id="st-complete">
-          <i class="stage-dot">✓</i>
-          <span class="stage-lbl">완료</span>
-        </div>
-      </div>
-    </div>
-
-    <!-- Video info bar -->
-    <div class="video-info-bar" id="video-info-bar" style="display:none">
-      <span class="vi-title" id="vi-title"></span>
-      <span class="vi-uploader" id="vi-uploader"></span>
-    </div>
-
-    <!-- Tab bar -->
-    <div class="tab-bar">
-      <button class="tab active" id="tab-history-btn" onclick="switchTab('history')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>이력</button>
-      <button class="tab" id="tab-log-btn"             onclick="switchTab('log')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>로그</button>
-      <button class="tab hidden" id="tab-result-btn"   onclick="switchTab('result')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>전사결과<span class="tab-badge" id="result-badge">NEW</span></button>
-      <button class="tab hidden" id="tab-summary-btn"  onclick="switchTab('summary')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>AI 요약<span class="tab-badge" id="summary-badge">NEW</span></button>
-    </div>
-
-    <!-- Log tab -->
-    <div class="tab-pane" id="pane-log">
-      <pre id="log-area">대기 중...</pre>
-    </div>
-
-    <!-- Transcript tab -->
-    <div class="tab-pane" id="pane-result">
-      <pre id="result-area"></pre>
-      <div class="pane-toolbar">
-        <button class="btn-sm btn-ghost" onclick="copyResult()">클립보드 복사</button>
-        <button class="btn-sm btn-green" onclick="downloadResult()">다운로드</button>
-        <span class="fname" id="result-fname"></span>
-      </div>
-    </div>
-
-    <!-- Summary tab -->
-    <div class="tab-pane" id="pane-summary">
-      <div class="summary-pane-inner">
-
-        <!-- Summary toolbar (프롬프트 편집은 사이드바 팝업으로 이동) -->
-        <div class="summary-toolbar">
-          <button class="btn-sm btn-purple" id="summarize-btn" onclick="generateSummary()">
-            요약 생성
-          </button>
-          <button class="btn-sm" id="copy-summary-btn" onclick="copySummary()" style="display:none">복사</button>
-          <span class="summary-status" id="summary-status"></span>
-        </div>
-
-        <!-- Summary result: 생성 중에는 raw 스트리밍(pre), 완료 시 마크다운 렌더(div) -->
-        <pre id="summary-area"><span class="summary-placeholder">요약이 여기에 표시됩니다.</span></pre>
-        <div id="summary-rendered" class="sum-md" style="display:none"></div>
-
-      </div>
-    </div>
-
-    <!-- History tab -->
-    <div class="tab-pane active" id="pane-history">
-      <div class="history-wrap">
-        <div class="history-list-section">
-          <div class="history-toolbar">
-            <div class="history-filter-row">
-              <div class="history-filter-group history-filter-primary">
-                <!-- 채널 선택은 팝업(2026-10-11 사용자 지시). select는 상태 보관용으로 숨겨 둔다 -->
-                <select id="hf-uploader" class="hf-uploader" onchange="applyHistoryFilter()" hidden aria-hidden="true" tabindex="-1">
-                  <option value="">전체 업로더</option>
-                </select>
-                <button type="button" id="hf-uploader-btn" class="hf-uploader hf-uploader-btn" onclick="openUploaderModal()"
-                        aria-haspopup="dialog" title="채널 선택"><span class="nm">전체 채널</span><span class="chev">▾</span></button>
-                <button id="hf-sortkey-btn" type="button" class="hf-sort-toggle hf-sortkey-toggle" onclick="toggleHistorySortKey()" title="전사 처리일 기준 (클릭하면 영상 게시일로)">전사처리일</button>
-                <button id="hf-sort-btn" type="button" class="hf-sort-toggle" onclick="toggleHistorySort()" title="정렬 순서 전환(최신순 ↔ 과거순)">최신순 ↓</button>
-                <div class="hf-title-wrap">
-                  <input type="text" id="hf-title" class="hf-title" placeholder="제목 검색..." oninput="applyHistoryFilter()">
-                  <button class="hf-clear-btn" id="hf-clear-btn" onclick="clearTitleSearch()" title="지우기">✕</button>
-                </div>
-              </div>
-              <div class="history-filter-group history-filter-state">
-                <button class="hf-unread-btn" id="hf-unread-btn" onclick="toggleUnreadFilter()" title="미읽음만 보기">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-                  미읽음만
-                </button>
-                <!-- 초기화 → 새로고침(2026-11-22 사용자 지시) -->
-                <button class="btn-sm btn-ghost" onclick="loadHistory(true)" title="목록 새로고침">새로고침</button>
-              </div>
-              <div class="history-filter-group history-filter-count">
-                <span class="history-count" id="history-count">—</span>
+    <div class="history-wrap">
+      <div class="history-list-section">
+        <div class="history-toolbar">
+          <div class="history-filter-row">
+            <div class="history-filter-group history-filter-primary">
+              <!-- 채널 선택은 팝업(2026-10-11 사용자 지시). select는 상태 보관용으로 숨겨 둔다 -->
+              <select id="hf-uploader" class="hf-uploader" onchange="applyHistoryFilter()" hidden aria-hidden="true" tabindex="-1">
+                <option value="">전체 업로더</option>
+              </select>
+              <button type="button" id="hf-uploader-btn" class="hf-uploader hf-uploader-btn" onclick="openUploaderModal()"
+                      aria-haspopup="dialog" title="채널 선택"><span class="nm">전체 채널</span><span class="chev">▾</span></button>
+              <button id="hf-sortkey-btn" type="button" class="hf-sort-toggle hf-sortkey-toggle" onclick="toggleHistorySortKey()" title="전사 처리일 기준 (클릭하면 영상 게시일로)">전사처리일</button>
+              <button id="hf-sort-btn" type="button" class="hf-sort-toggle" onclick="toggleHistorySort()" title="정렬 순서 전환(최신순 ↔ 과거순)">최신순 ↓</button>
+              <div class="hf-title-wrap">
+                <input type="text" id="hf-title" class="hf-title" placeholder="제목 검색..." oninput="applyHistoryFilter()">
+                <button class="hf-clear-btn" id="hf-clear-btn" onclick="clearTitleSearch()" title="지우기">✕</button>
               </div>
             </div>
+            <div class="history-filter-group history-filter-state">
+              <button class="hf-unread-btn" id="hf-unread-btn" onclick="toggleUnreadFilter()" title="미읽음만 보기">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                미읽음만
+              </button>
+              <!-- 초기화 → 새로고침(2026-11-22 사용자 지시) -->
+              <button class="btn-sm btn-ghost" onclick="loadHistory(true)" title="목록 새로고침">새로고침</button>
+            </div>
+            <div class="history-filter-group history-filter-count">
+              <span class="history-count" id="history-count">—</span>
+            </div>
           </div>
-          <div id="history-empty" class="history-empty" style="display:none">이력이 없습니다.</div>
-          <div id="history-grid" class="hist-grid" style="display:none"></div>
-          <div id="history-pagination" class="hist-pagination" style="display:none"></div>
         </div>
+        <div id="history-empty" class="history-empty" style="display:none">이력이 없습니다.</div>
+        <div id="history-grid" class="hist-grid" style="display:none"></div>
+        <div id="history-pagination" class="hist-pagination" style="display:none"></div>
       </div>
     </div>
 
@@ -393,36 +307,6 @@
   </div>
 </div>
 
-<div class="modal-overlay" id="file-modal" onclick="handleModalBg(event)">
-  <div class="modal">
-    <div class="modal-header">
-      <span>오디오 파일 선택</span>
-      <button class="modal-close" onclick="closeFileModal()">✕</button>
-    </div>
-    <div class="modal-dir" id="modal-dir">로드 중...</div>
-    <div class="modal-body">
-      <table class="file-table">
-        <thead>
-          <tr>
-            <th>파일명</th>
-            <th style="text-align:right">길이</th>
-            <th style="text-align:right">크기</th>
-          </tr>
-        </thead>
-        <tbody id="file-list-body"></tbody>
-      </table>
-      <div class="modal-empty" id="modal-empty" style="display:none">
-        오디오 파일이 없습니다.
-      </div>
-    </div>
-    <div class="modal-footer">
-      <span class="modal-selected-label" id="modal-selected-label">선택된 파일 없음</span>
-      <button class="btn-sm btn-ghost" onclick="closeFileModal()">취소</button>
-      <button class="btn-sm btn-purple" id="modal-apply-btn" onclick="applyFileSelection()" disabled>적용</button>
-    </div>
-  </div>
-</div>
-
 <!-- ═══ History detail popup ═══ -->
 <div class="modal-overlay" id="hd-modal" onclick="closeHistoryDetailBg(event)">
   <div class="modal hd-modal-inner">
@@ -443,8 +327,6 @@
 <script src="/static/js/index.js?v={{ static_v('js/index.js') }}"></script>
 <script src="/static/js/index-history.js?v={{ static_v('js/index-history.js') }}"></script>
 <script src="/static/js/index-queue.js?v={{ static_v('js/index-queue.js') }}"></script>
-<script src="/static/js/index-run.js?v={{ static_v('js/index-run.js') }}"></script>
-<script src="/static/js/index-urlqueue.js?v={{ static_v('js/index-urlqueue.js') }}"></script>
 <script src="/static/js/index-summary.js?v={{ static_v('js/index-summary.js') }}"></script>
 <script src="/static/js/index-boot.js?v={{ static_v('js/index-boot.js') }}"></script>
 </body>

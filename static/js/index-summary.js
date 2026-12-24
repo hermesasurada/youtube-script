@@ -1,6 +1,6 @@
 /* 유튜브 스크립트 PC 화면 — 요약 창 — 본문·블로그·몰입 보기·글자 크기·글꼴.
-   전역 범위를 함께 쓰는 일반 스크립트다. templates/index.html이 index.js → index-history → index-queue → index-run →
-   index-urlqueue → index-summary → index-boot 순서로 읽는다(2026-11-17 index.js에서 분리). */
+   전역 범위를 함께 쓰는 일반 스크립트다. templates/index.html이 index.js → index-history → index-queue →
+   index-summary → index-boot 순서로 읽는다(2026-11-17 index.js에서 분리). */
 /* ── Summary Modal ── (marked.js 설정은 공유 모듈 common.js에서 일원화) */
 let _summaryMd = '';      // 현재 열린 요약 원문(마크다운) — 몰입형 재구성·블로거 복사에 사용
 let _titleKo = '';        // 현재 열린 요약의 번역 제목(외국어 제목일 때만 값이 있다)

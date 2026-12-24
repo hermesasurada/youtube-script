@@ -1,4 +1,4 @@
-"""라우트: 메인 화면·전사 작업(/, /m, /files, /start, /stop, /stream, /result, /download).
+"""라우트: 메인 화면·전사 작업(/, /m, /start, /stop, /stream, /result).
 
 2026-11-16 리팩토링 2단계에서 app.py에서 옮겨 왔다(동작 변경 없음).
 """
@@ -8,7 +8,7 @@ import queue
 import threading
 import time
 import uuid
-from flask import Response, jsonify, render_template, request, send_file
+from flask import Response, jsonify, render_template, request
 from yt_web import app
 import db
 import yt_asr
@@ -32,47 +32,13 @@ def health():
 
 @app.route("/")
 def index():
-    # 원격 접속이면 전사 UI를 숨긴 이력 모드로 렌더(조회·읽음·삭제만 가능)
+    # 원격 접속이면 서버 파일 경로 버튼처럼 이 맥에서만 뜻이 있는 것을 숨긴다(remote-mode)
     return render_template("index.html", default_prompt=yt_core.DEFAULT_PROMPT, remote=yt_web._is_remote())
 
 
 @app.route("/m")
 def mobile_history():
     return render_template("mobile.html")
-
-
-@app.route("/files")
-def list_files():
-    files, seen = [], set()
-
-    def _scan(directory: str) -> None:
-        try:
-            for fname in os.listdir(directory):
-                if os.path.splitext(fname)[1].lower() not in yt_core.AUDIO_EXT:
-                    continue
-                path = os.path.join(directory, fname)
-                if not os.path.isfile(path) or path in seen:
-                    continue
-                seen.add(path)
-                files.append({
-                    "name":     fname,
-                    "path":     path,
-                    "size":     os.path.getsize(path),
-                    "duration": yt_core.get_file_duration(path),
-                })
-        except Exception:
-            pass
-
-    if os.path.isdir(yt_core.RES_DIR):
-        for sub in sorted(os.listdir(yt_core.RES_DIR), reverse=True):
-            sub_path = os.path.join(yt_core.RES_DIR, sub)
-            if os.path.isdir(sub_path):
-                _scan(sub_path)
-    if yt_core.AUDIO_DIR not in (yt_core.BASE_DIR, yt_core.RES_DIR):
-        _scan(yt_core.AUDIO_DIR)
-
-    files.sort(key=lambda x: x["name"].lower())
-    return yt_core._json({"files": files, "dir": yt_core.RES_DIR})
 
 
 @app.route("/start", methods=["POST"])
@@ -171,14 +137,3 @@ def result(job_id: str):
         "error_stage": job.get("error_stage") or "",
         "error_message": job.get("error_message") or "",
     })
-
-
-@app.route("/download/<job_id>")
-def download(job_id: str):
-    job = yt_core.jobs.get(job_id)
-    if job is None:
-        return "Not found", 404
-    path = job.get("output_file")
-    if not path or not os.path.exists(path):
-        return "File not found", 404
-    return send_file(path, as_attachment=True)

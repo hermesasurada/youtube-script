@@ -61,13 +61,11 @@ MODEL_PATH  = os.environ.get("MODEL_PATH",  os.path.join(WHISPER_DIR, "ggml-larg
 FFPROBE_EXE     = _resolve_binary("ffprobe")
 FFMPEG_LOCATION = os.path.dirname(_resolve_binary("ffmpeg"))
 
-AUDIO_DIR   = os.environ.get("AUDIO_DIR", BASE_DIR)
 RES_DIR     = os.path.join(BASE_DIR, "res")
 SUMMARY_DIR = os.path.join(RES_DIR, "summary")
 # 썸네일 사본 — 전사 시점에 받아 둔다. 영상이 나중에 비공개·멤버십 전용으로 바뀌면
 # i.ytimg.com 이미지도 함께 막혀 이력 카드가 빈칸이 되므로, 그때 이 사본으로 폴백한다.
 THUMB_DIR   = os.path.join(RES_DIR, "thumbs")
-AUDIO_EXT   = {".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac", ".opus", ".wma", ".mp4", ".webm"}
 
 PROMPT_FILE         = os.path.join(BASE_DIR, "prompt.txt")
 PROMPT_DEFAULT_FILE = os.path.join(BASE_DIR, "prompt_default.txt")   # '기본값으로 되돌리기'의 원본(repo 관리)

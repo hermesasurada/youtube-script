@@ -1,6 +1,6 @@
 /* 유튜브 스크립트 PC 화면 — 이력 목록 — 불러오기·검색조건 유지·채널 선택 팝업·카드 그리기.
-   전역 범위를 함께 쓰는 일반 스크립트다. templates/index.html이 index.js → index-history → index-queue → index-run →
-   index-urlqueue → index-summary → index-boot 순서로 읽는다(2026-11-17 index.js에서 분리). */
+   전역 범위를 함께 쓰는 일반 스크립트다. templates/index.html이 index.js → index-history → index-queue →
+   index-summary → index-boot 순서로 읽는다(2026-11-17 index.js에서 분리). */
 /* ── History ── */
 let _historyLoaded   = false;
 let _historyItems    = [];
