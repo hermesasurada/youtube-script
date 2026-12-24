@@ -4,7 +4,6 @@
 """
 import os
 import shutil
-import subprocess
 import db
 from flask import request
 from yt_web import app
@@ -165,36 +164,6 @@ def history_text():
     try:
         _, transcript = yt_core._parse_md(abs_path)
         return yt_core._json({"text": transcript})
-    except Exception as e:
-        return yt_core._json({"error": str(e)}, 500)
-
-
-def _reveal_in_file_manager(abs_path: str) -> None:
-    """OS별 파일 탐색기에서 해당 파일/폴더를 보여준다."""
-    exists  = os.path.exists(abs_path)
-    target  = abs_path if exists else os.path.dirname(abs_path)
-    if yt_core.IS_WIN:
-        if exists:
-            subprocess.Popen(["explorer", f"/select,{abs_path}"])
-        else:
-            subprocess.Popen(["explorer", target])
-    elif yt_core.IS_MAC:
-        if exists:
-            subprocess.Popen(["open", "-R", abs_path])
-        else:
-            subprocess.Popen(["open", target])
-    else:  # Linux 등
-        subprocess.Popen(["xdg-open", target])
-
-
-@app.route("/history/explore", methods=["POST"])
-def history_explore():
-    abs_path, err = yt_core._check_res_path(request.get_json(force=True).get("txt_path") or "")
-    if err:
-        return err
-    try:
-        _reveal_in_file_manager(abs_path)
-        return yt_core._json({"ok": True})
     except Exception as e:
         return yt_core._json({"error": str(e)}, 500)
 

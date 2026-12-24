@@ -307,23 +307,6 @@
   </div>
 </div>
 
-<!-- ═══ History detail popup ═══ -->
-<div class="modal-overlay" id="hd-modal" onclick="closeHistoryDetailBg(event)">
-  <div class="modal hd-modal-inner">
-    <div class="modal-header">
-      <span id="hd-title" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;padding-right:.5rem"></span>
-      <button class="btn-sm btn-ghost" onclick="copyHistoryText()" style="flex-shrink:0">복사</button>
-      <button class="btn-sm btn-green" onclick="downloadHistoryText()" style="flex-shrink:0;margin:0 .4rem">다운로드</button>
-      <button class="modal-close" onclick="closeHistoryDetail()">✕</button>
-    </div>
-    <div class="hd-meta-bar" id="hd-meta-bar"></div>
-    <div class="hd-tags-wrap" id="hd-tags-wrap" style="display:none">
-      <div id="hd-tags"></div>
-    </div>
-    <pre class="hd-transcript" id="hd-text"></pre>
-  </div>
-</div>
-
 <script src="/static/js/index.js?v={{ static_v('js/index.js') }}"></script>
 <script src="/static/js/index-history.js?v={{ static_v('js/index-history.js') }}"></script>
 <script src="/static/js/index-queue.js?v={{ static_v('js/index-queue.js') }}"></script>

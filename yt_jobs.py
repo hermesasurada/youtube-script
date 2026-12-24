@@ -1,8 +1,7 @@
-"""URL·파일 전사 작업 실행(run_job/run_file_job) — 다운로드, 썸네일, 오디오 보관, 전사 마무리.
+"""URL 전사 작업 실행(run_job) — 다운로드, 썸네일, 오디오 보관, 전사 마무리.
 
 2026-11-16 리팩토링 2단계에서 app.py에서 옮겨 왔다(동작 변경 없음).
 """
-import json
 import os
 import re
 import time
@@ -141,14 +140,13 @@ def _prune_audio_archive() -> None:
                  yt_core.AUDIO_RETENTION_DAYS)
 
 
-def _cleanup_failed_artifacts(audio_path: str, json_path: str, delete_audio: bool) -> None:
+def _cleanup_failed_artifacts(audio_path: str, json_path: str) -> None:
     """전사 실패 시 남은 오디오·whisper JSON을 지운다.
 
     재시도는 언제나 새로 내려받으므로 남겨둘 이유가 없는데, 정리가 없어서 실패가
     반복될수록 쌓였다(2026-08-28: 5시간 팟캐스트 5회 실패로 1.4GB, 전체 2.1GB).
-    사용자가 올린 파일(delete_audio=False)은 원본이므로 건드리지 않는다.
     """
-    targets = [json_path] + ([audio_path] if delete_audio and yt_core.DELETE_AUDIO_AFTER else [])
+    targets = [json_path] + ([audio_path] if yt_core.DELETE_AUDIO_AFTER else [])
     for path in targets:
         try:
             if path and os.path.exists(path):
@@ -160,9 +158,7 @@ def _cleanup_failed_artifacts(audio_path: str, json_path: str, delete_audio: boo
             log.warning("failed-job cleanup skipped: %s (%s)", os.path.basename(path), e)
 
 
-def _finish_transcription(job_id: str, audio_path: str, rc: int, md_path: str,
-                          delete_audio: bool = False) -> None:
-    q = yt_core.jobs[job_id]["queue"]
+def _finish_transcription(job_id: str, audio_path: str, rc: int, md_path: str) -> None:
     json_path = audio_path + ".json"
     if rc == 0:
         transcript = yt_transcribe._parse_transcript(json_path, yt_core.jobs[job_id].get("start_offset") or 0)
@@ -175,9 +171,7 @@ def _finish_transcription(job_id: str, audio_path: str, rc: int, md_path: str,
             if detail:
                 _set_job_error(job_id, "transcribe", detail)
                 log.warning("transcript too sparse: %s — %s", os.path.basename(md_path), detail)
-                _cleanup_failed_artifacts(audio_path, json_path, delete_audio)
-                q.put(f"오류: {detail}")
-                q.put(None)
+                _cleanup_failed_artifacts(audio_path, json_path)
                 return
         if transcript is not None:
             meta = yt_core.jobs[job_id].get("meta", {})
@@ -192,8 +186,8 @@ def _finish_transcription(job_id: str, audio_path: str, rc: int, md_path: str,
             except OSError:
                 pass
             # 전사본(.md)이 단일 진실 소스. 다운로드한 오디오는 저장 확정 후 보관함으로 옮겨 90일 뒤 지운다.
-            # delete_audio=True(URL 잡)이고 KEEP_AUDIO 미설정일 때만. 사용자 업로드 파일은 보존.
-            if delete_audio and yt_core.DELETE_AUDIO_AFTER:
+            # KEEP_AUDIO=1이면 원래 자리에 남긴다.
+            if yt_core.DELETE_AUDIO_AFTER:
                 try:
                     _archive_audio(audio_path)
                 except OSError as e:
@@ -206,9 +200,6 @@ def _finish_transcription(job_id: str, audio_path: str, rc: int, md_path: str,
             except Exception as e:
                 log.warning("thumbnail save failed: %s", e)
             log.info("transcription done: %s", os.path.basename(md_path))
-            q.put(f"✅ 전사 저장됨: {os.path.basename(md_path)}")
-            q.put({"type": "progress", "pct": 100})
-            q.put(None)
             return
     who = yt_asr.label_of(yt_core.jobs[job_id].get("transcriber") or yt_asr.WHISPER_VALUE)
     if rc == 0:
@@ -218,20 +209,12 @@ def _finish_transcription(job_id: str, audio_path: str, rc: int, md_path: str,
         detail = f"{who} 전사 실패 (종료 코드 {rc}): {tail}"
     _set_job_error(job_id, "transcribe", detail)
     log.warning("transcription failed (rc=%s): %s", rc, os.path.basename(md_path))
-    _cleanup_failed_artifacts(audio_path, json_path, delete_audio)
-    q.put(None)
+    _cleanup_failed_artifacts(audio_path, json_path)
 
 
 def _transcribe_and_finish(job_id: str, audio_path: str, lang: str,
-                           thr: str, total: float, md_path: str,
-                           delete_audio: bool = False) -> None:
-    """전사 공통 꼬리: stage 전환 → whisper 실행 → 취소 확인 → 결과 저장.
-
-    run_job / run_file_job 양쪽이 공유한다.
-    delete_audio=True 면 전사 성공 시 원본 오디오 삭제(URL 다운로드 건 전용).
-    """
-    q    = yt_core.jobs[job_id]["queue"]
-    stop = yt_core.jobs[job_id]["stop_event"]
+                           thr: str, total: float, md_path: str) -> None:
+    """받은 오디오 길이 확인 → 전사 슬롯 실행 → 결과 저장."""
     # 방어 A: 받아온 오디오가 원본 길이보다 크게 짧으면 다운로드가 잘린 것 —
     # 전사·요약·캡처를 태우기 전에 여기서 실패로 끊는다(재시도는 큐 정책이 맡는다).
     if total > 0:
@@ -241,18 +224,10 @@ def _transcribe_and_finish(job_id: str, audio_path: str, lang: str,
                       f"{yt_core._format_duration(total)} ({actual / total:.0%})")
             _set_job_error(job_id, "download", detail)
             log.warning("audio truncated: %s (%.0f/%.0fs)", os.path.basename(audio_path), actual, total)
-            _cleanup_failed_artifacts(audio_path, audio_path + ".json", delete_audio)
-            q.put(f"오류: {detail}")
-            q.put(None)
+            _cleanup_failed_artifacts(audio_path, audio_path + ".json")
             return
-    yt_core._stage(q, "transcribe")
     rc = _transcribe_with_slots(job_id, audio_path, lang, thr, total)
-    if stop.is_set():
-        yt_core.jobs[job_id]["status"] = "cancelled"
-        q.put("중지됨.")
-        q.put(None)
-        return
-    _finish_transcription(job_id, audio_path, rc, md_path, delete_audio=delete_audio)
+    _finish_transcription(job_id, audio_path, rc, md_path)
 
 
 def _transcribe_with_slots(job_id: str, audio_path: str, lang: str, thr: str, total: float) -> int:
@@ -260,8 +235,6 @@ def _transcribe_with_slots(job_id: str, audio_path: str, lang: str, thr: str, to
 
     순번은 우선순위 — 1번이 먼저, 실패하면 다음 칸. 60분 이상 영상은 Gemini 무료 칸을 건너뛴다(yt_asr.plan).
     Gemini·Cohere 결과는 whisper JSON 모양으로 같은 자리(<오디오>.json)에 쓰여 뒤 단계가 그대로 탄다."""
-    q = yt_core.jobs[job_id]["queue"]
-    stop = yt_core.jobs[job_id]["stop_event"]
     slots = yt_core.jobs[job_id].get("transcribe_slots")     # /start에서 이 잡만 지정한 슬롯(있으면 우선)
     try:
         slots = slots or db.get_transcribe_slots()
@@ -271,12 +244,10 @@ def _transcribe_with_slots(job_id: str, audio_path: str, lang: str, thr: str, to
     duration = yt_core.get_file_duration(audio_path) or total
     order, skipped = yt_asr.plan(slots, duration)
     for note in skipped:
-        q.put(f"전사 슬롯 건너뜀 — {note}")
+        log.info("transcribe slot skipped: %s", note)
     rc, reason = 1, ""
     json_path = audio_path + ".json"
     for i, value in enumerate(order):
-        if stop.is_set():
-            break
         nxt = order[i + 1] if i + 1 < len(order) else None
         yt_core.jobs[job_id]["transcriber"] = value
         kind = yt_asr.kind_of(value)
@@ -297,12 +268,11 @@ def _transcribe_with_slots(job_id: str, audio_path: str, lang: str, thr: str, to
                 elif nxt and yt_transcribe._transcript_sparse(
                         job_id, yt_transcribe._parse_transcript(json_path, yt_core.jobs[job_id].get("start_offset") or 0)):
                     rc, reason = 1, "본문이 거의 비어 있음"   # 마지막 칸이면 finish가 '음성 없는 영상' 판정을 맡는다
-        if rc == 0 or stop.is_set():
+        if rc == 0:
             break
         log.warning("transcribe slot failed: %s %s — %s", value, os.path.basename(audio_path), reason)
         yt_core.jobs[job_id]["last_log"] = reason
         if nxt:
-            q.put(f"{yt_asr.label_of(value)} 실패: {reason[:200]} — 다음 슬롯 {yt_asr.label_of(nxt)}")
             try:
                 os.remove(json_path)
             except OSError:
@@ -323,9 +293,7 @@ def _whisper_slot(job_id: str, audio_path: str, value: str, lang: str, thr: str,
     rc, reason = 1, ""
     try:
         rc = _whisper_pass(job_id, audio_path, lang, thr, total)
-        stopped = yt_core.jobs[job_id]["stop_event"].is_set()
-        reason = "" if rc == 0 else ("중지됨" if stopped else
-                                     (yt_core.jobs[job_id].get("last_log") or f"종료 코드 {rc}"))
+        reason = "" if rc == 0 else (yt_core.jobs[job_id].get("last_log") or f"종료 코드 {rc}")
         return rc, reason
     except Exception as e:  # noqa: BLE001
         reason = f"{type(e).__name__}: {e}"
@@ -337,14 +305,11 @@ def _whisper_slot(job_id: str, audio_path: str, value: str, lang: str, thr: str,
 
 def _whisper_pass(job_id: str, audio_path: str, lang: str, thr: str, total: float) -> int:
     """whisper.cpp 전사 한 칸 — 1차 → 붕괴면 구간 분할 재전사 → 백지면 대체 언어 재전사(기존 동작 그대로)."""
-    q = yt_core.jobs[job_id]["queue"]
-    stop = yt_core.jobs[job_id]["stop_event"]
-    q.put("Whisper 전사 시작...")
     rc = yt_transcribe._run_whisper(job_id, audio_path, lang, thr, total)
     # 반복 붕괴는 컨텍스트 누적이 원인이라 같은 조건으로 다시 돌려도 똑같이 무너진다.
     # 큐 재시도(다운로드부터 다시)를 태우기 전에, 받아둔 오디오로 즉시 한 번만
     # 컨텍스트를 제한해 다시 전사한다. 정상 전사에는 추가 비용이 없다.
-    if rc == 0 and not stop.is_set():
+    if rc == 0:
         collapsed, detail = yt_transcribe._looks_collapsed(audio_path + ".json")
         if collapsed:
             log.warning("whisper collapse detected: %s — %s",
@@ -352,20 +317,16 @@ def _whisper_pass(job_id: str, audio_path: str, lang: str, thr: str, total: floa
             direct = 0 <= yt_transcribe._FIRST_CONTEXT <= yt_transcribe._COLLAPSE_CONTEXT
             if direct:
                 # 1차가 이미 컨텍스트 제한 — 같은 재전사는 소용없으니 바로 구간 분할로 간다.
-                q.put(f"반복 붕괴 감지({detail}) — {yt_transcribe._CHUNK_SEC // 60}분 구간으로 분할 재전사")
                 still, detail2, coverage = True, detail, 0.0
             else:
-                q.put(f"반복 붕괴 감지({detail}) — 컨텍스트 제한으로 재전사")
                 rc = yt_transcribe._run_whisper(job_id, audio_path, lang, thr, total,
                                   max_context=yt_transcribe._COLLAPSE_CONTEXT)
                 still, detail2 = yt_transcribe._looks_collapsed(audio_path + ".json")
                 coverage = yt_transcribe._coverage_ratio(audio_path + ".json", total) if rc == 0 else 0.0
             # 반복이 사라졌어도 내용이 비면 실패다 — 세그먼트가 덮는 시간으로 판정한다.
-            if rc == 0 and not stop.is_set() and (still or coverage < yt_transcribe._MIN_COVERAGE):
+            if rc == 0 and (still or coverage < yt_transcribe._MIN_COVERAGE):
                 log.warning("collapse retry insufficient: %s — 붕괴=%s, 커버리지 %.0f%% → 구간 분할 재전사",
                             os.path.basename(audio_path), "예" if still else "아니오", coverage * 100)
-                if not direct:
-                    q.put(f"재전사 결과가 비어 있음(커버리지 {coverage:.0%}) — {yt_transcribe._CHUNK_SEC // 60}분 구간으로 분할 재전사")
                 rc = yt_transcribe._run_whisper_chunked(job_id, audio_path, lang, thr, total)
                 coverage = yt_transcribe._coverage_ratio(audio_path + ".json", total) if rc == 0 else 0.0
                 log.info("chunked retry coverage: %.0f%%", coverage * 100)
@@ -374,7 +335,7 @@ def _whisper_pass(job_id: str, audio_path: str, lang: str, thr: str, total: floa
                          "여전히 붕괴" if still else f"정상화({detail2 or 'OK'})", coverage * 100)
     # 언어 오판 폴백: 결과가 백지에 가깝고 대체 언어 후보가 있으면 그 언어로 한 번만
     # 다시 돌린다. 어느 쪽이 맞는지는 결과가 말해 준다 — 백지가 아닌 쪽이 정답이다.
-    if rc == 0 and not stop.is_set() and lang == "auto":
+    if rc == 0 and lang == "auto":
         alt = yt_core.jobs[job_id].get("alt_language") or ""
         used = yt_core.jobs[job_id].get("resolved_language") or ""
         if alt and alt != used:
@@ -383,7 +344,6 @@ def _whisper_pass(job_id: str, audio_path: str, lang: str, thr: str, total: floa
             if sparse:
                 log.warning("sparse with lang=%s (%s) — retry with alt lang=%s: %s",
                             used, sparse, alt, os.path.basename(audio_path))
-                q.put(f"언어 오판 의심({used}: {sparse}) — {alt}로 재전사")
                 yt_core.jobs[job_id]["resolved_language"] = alt
                 yt_core.jobs[job_id]["alt_language"] = ""
                 rc = yt_transcribe._run_whisper(job_id, audio_path, alt, thr, total)
@@ -401,17 +361,13 @@ def _whisper_pass(job_id: str, audio_path: str, lang: str, thr: str, total: floa
 
 def _job_guard(fn, job_id: str, *a) -> None:
     """워커 스레드 최상위 가드: 예상치 못한 예외로 스레드가 죽어도
-    job status를 error로 내리고 SSE done 센티넬(None)을 넣어 UI가 멈추지 않게 한다."""
+    job status를 error로 내려 채널 모니터가 기한까지 기다리지 않게 한다."""
     try:
         fn(job_id, *a)
     except Exception as e:
         log.exception("job %s crashed", job_id)
         try:
             _set_job_error(job_id, "worker", f"처리기 내부 오류: {e}")
-            j = yt_core.jobs.get(job_id)
-            if j:
-                j["queue"].put(f"오류: {e}")
-                j["queue"].put(None)
         except Exception:
             pass
 
@@ -421,15 +377,13 @@ def _fetch_video_info(url: str) -> dict:
         return ydl.extract_info(url, download=False)
 
 
-def _apply_video_info(job_id: str, info: dict, start_sec: int) -> tuple[str, str, float, float]:
-    """yt-dlp 메타를 잡 상태에 싣고 (title, uploader, total, clip)을 돌려준다.
+def _apply_video_info(job_id: str, info: dict, start_sec: int) -> tuple[str, float, float]:
+    """yt-dlp 메타를 잡 상태에 싣고 (title, total, clip)을 돌려준다.
 
     run_job이 처음 받은 영상과, 원본으로 갈아탄 뒤의 영상 양쪽에 같은 방식으로 쓴다."""
     title    = yt_core._nfc(info.get("title", "audio"))
-    uploader = yt_core._nfc(info.get("uploader") or info.get("channel") or "—")
     total    = float(info.get("duration") or 0)
     clip = max(0.0, total - start_sec) if (start_sec and total) else total
-    yt_core.jobs[job_id]["total_duration"] = clip
     yt_core.jobs[job_id]["start_offset"]   = start_sec
     yt_core.jobs[job_id]["clip_duration"]  = clip
     yt_core.jobs[job_id]["meta"] = {k: yt_core._nfc(info[k]) for k in yt_core._META_KEYS if info.get(k) is not None}
@@ -445,12 +399,10 @@ def _apply_video_info(job_id: str, info: dict, start_sec: int) -> tuple[str, str
         yt_core.jobs[job_id]["meta"]["clip_start"] = start_sec
         if clip:
             yt_core.jobs[job_id]["meta"]["duration"] = clip
-    return title, uploader, total, clip
+    return title, total, clip
 
 
 def run_job(job_id: str, params: dict) -> None:
-    q    = yt_core.jobs[job_id]["queue"]
-    stop = yt_core.jobs[job_id]["stop_event"]
     url  = params["url"]
     lang = params.get("language", "auto")
     thr  = str(params.get("threads", 8))
@@ -459,40 +411,23 @@ def run_job(job_id: str, params: dict) -> None:
     except (TypeError, ValueError):
         start_sec = 0
 
-    q.put("영상 정보 가져오는 중...")
     try:
         info = _fetch_video_info(url)
     except Exception as e:
         log.warning("video info fetch failed: %s — %s", url, e)
-        detail = _set_job_error(job_id, "metadata", f"영상 정보 조회 실패: {e}")
-        q.put(f"오류: {detail}")
-        q.put(None)
+        _set_job_error(job_id, "metadata", f"영상 정보 조회 실패: {e}")
         return
 
     # 번역·재게시 영상(비즈카페 등)도 그 영상을 그대로 전사한다. 원본 영상 링크는 찾지도
     # 달지도 않는다(2026-11-10 사용자 지시로 설명문 링크 읽기까지 삭제).
-    title, uploader, total, clip = _apply_video_info(job_id, info, start_sec)
+    title, total, clip = _apply_video_info(job_id, info, start_sec)
 
     if start_sec and total and start_sec >= total - 5:
-        detail = _set_job_error(
+        _set_job_error(
             job_id, "metadata",
             f"시작 시각({yt_core._format_duration(start_sec)})이 영상 길이"
             f"({yt_core._format_duration(total)})를 벗어납니다.")
-        q.put(f"오류: {detail}")
-        q.put(None)
         return
-
-    def _announce(title_: str, total_: float, clip_: float, start_: int) -> None:
-        if total_ > 0:
-            if start_:
-                q.put(f"영상 길이: {yt_core._format_duration(total_)} — "
-                      f"{yt_core._format_duration(start_)}부터 전사({yt_core._format_duration(clip_)})")
-            else:
-                q.put(f"영상 길이: {yt_core._format_duration(total_)}")
-            q.put({"type": "duration", "seconds": clip_})
-        q.put({"type": "videoinfo", "title": title_, "uploader": uploader})
-
-    _announce(title, total, clip, start_sec)
 
     out_dir = yt_core._dated_dir()
 
@@ -506,30 +441,19 @@ def run_job(job_id: str, params: dict) -> None:
 
     audio_path, stem_final = _plan_paths(title, clip, start_sec)
 
-    def _progress_hook(d):
-        if stop.is_set():
-            raise Exception("사용자가 취소함")
-        if d["status"] == "downloading":
-            q.put(f"  다운로드: {d.get('_percent_str', '').strip()}  {d.get('_speed_str', '').strip()}")
-        elif d["status"] == "finished":
-            q.put("다운로드 완료")
-
     def _download_once(url_: str, title_: str, total_: float, audio_path_: str) -> str | None:
-        """오디오를 받는다. 성공하면 None, 실패하면 오류 문자열. 취소는 예외 대신 문자열."""
+        """오디오를 받는다. 성공하면 None, 실패하면 오류 문자열."""
         ydl_opts = {
             "format": "bestaudio/best",
             "outtmpl": os.path.splitext(audio_path_)[0],
             "postprocessors": [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3"}],
             "ffmpeg_location": yt_core.FFMPEG_LOCATION,
             "quiet": True,
-            "progress_hooks": [_progress_hook],
             "socket_timeout": 60,
             "retries": 10,
             "fragment_retries": 10,
             "concurrent_fragment_downloads": 1,
         }
-        yt_core._stage(q, "download")
-        q.put(f"다운로드 중: {title_}")
         def _check_length() -> None:
             # 스트림을 중간에 끊는 차단 변형은 yt-dlp가 예외 없이 끝난다
             # (실례: 68분 영상이 6회 연속 5~7분에서 잘림). 길이가 크게 모자라면
@@ -544,87 +468,35 @@ def run_job(job_id: str, params: dict) -> None:
         def _on_retry(dl_attempt: int, wait: int, nxt: str, e: Exception) -> None:
             log.info("download 403 — %s 후 %s으로 재시도(%d/2): %s (%s)",
                      f"{wait}초" if wait else "즉시", nxt, dl_attempt, title_, e)
-            q.put(f"403 차단 감지 — {f'{wait}초 뒤 ' if wait else ''}{nxt}으로 재시도")
 
         try:
             # 403 재시도: 1차 즉시(다른 실험 버킷 기대) → 2차 75초 뒤(새 세션·새 토큰) →
             # 3차는 대체 클라이언트로 전환(틀은 yt_download.download_with_retry).
             yt_download.download_with_retry(
                 url_, ydl_opts, alt_attempts=(3,), retryable=yt_download.is_403,
-                after_download=_check_length, on_retry=_on_retry, should_stop=stop.is_set)
+                after_download=_check_length, on_retry=_on_retry)
         except Exception as e:
-            return "사용자가 취소함" if stop.is_set() else str(e)
-        if stop.is_set():
-            return "사용자가 취소함"
+            return str(e)
         if not os.path.exists(audio_path_):
             return "다운로드 결과 오디오 파일을 찾을 수 없습니다."
         return None
 
     dl_err = _download_once(url, title, total, audio_path)
     if dl_err:
-        if stop.is_set():
-            yt_core.jobs[job_id]["status"] = "cancelled"
-        else:
-            log.warning("download failed: %s — %s", title, dl_err)
-            detail = _set_job_error(job_id, "download", f"영상 다운로드 실패: {dl_err}")
-            q.put(f"다운로드 오류: {detail}")
-        q.put(None)
+        log.warning("download failed: %s — %s", title, dl_err)
+        _set_job_error(job_id, "download", f"영상 다운로드 실패: {dl_err}")
         return
 
     if start_sec:
-        yt_core._stage(q, "download")
-        q.put(f"{yt_core._format_duration(start_sec)} 이전 구간 잘라내는 중...")
         try:
             yt_transcribe._trim_audio_head(audio_path, start_sec)
         except Exception as e:
             log.warning("audio trim failed: %s — %s", os.path.basename(audio_path), e)
-            detail = _set_job_error(job_id, "download", f"시작 시각 잘라내기 실패: {e}")
-            q.put(f"오류: {detail}")
-            q.put(None)
+            _set_job_error(job_id, "download", f"시작 시각 잘라내기 실패: {e}")
             return
 
-    q.put(f"저장됨: {os.path.basename(audio_path)}")
     _transcribe_and_finish(job_id, audio_path, lang, thr, clip,
-                           yt_core.unique_path(out_dir, stem_final, ".md"),
-                           delete_audio=True)  # URL 다운로드본은 전사 후 삭제
-
-
-def run_file_job(job_id: str, file_path: str, params: dict) -> None:
-    q    = yt_core.jobs[job_id]["queue"]
-    stop = yt_core.jobs[job_id]["stop_event"]
-    lang = params.get("language", "auto")
-    thr  = str(params.get("threads", 8))
-
-    q.put(f"파일: {os.path.basename(file_path)}")
-
-    title, uploader = "N/A", "N/A"
-    meta_json = os.path.splitext(file_path)[0] + ".json"
-    if os.path.exists(meta_json):
-        try:
-            with open(meta_json, encoding="utf-8") as f:
-                m = json.load(f)
-            title    = yt_core._nfc(m.get("title") or "N/A")
-            uploader = yt_core._nfc(m.get("uploader") or m.get("channel") or "N/A")
-        except Exception:
-            pass
-    q.put({"type": "videoinfo", "title": title, "uploader": uploader})
-
-    total = yt_core.get_file_duration(file_path)
-    yt_core.jobs[job_id]["total_duration"] = total
-    yt_core.jobs[job_id]["meta"] = {
-        "title":       title if title != "N/A" else "",
-        "uploader":    uploader if uploader != "N/A" else "",
-        "duration":    total,
-        "source_file": yt_core._nfc(os.path.basename(file_path)),
-    }
-    if total > 0:
-        q.put(f"파일 길이: {yt_core._format_duration(total)}")
-        q.put({"type": "duration", "seconds": total})
-
-    out_dir = yt_core._dated_dir()
-    stem    = datetime.now().strftime("%Y%m%d%H%M_") + os.path.splitext(os.path.basename(file_path))[0]
-    _transcribe_and_finish(job_id, file_path, lang, thr, total,
-                           yt_core.unique_path(out_dir, stem, ".md"))
+                           yt_core.unique_path(out_dir, stem_final, ".md"))
 
 
 def _cleanup_old_jobs() -> None:

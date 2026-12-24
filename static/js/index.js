@@ -196,19 +196,4 @@ async function _pollKfStatus() {
 }
 
 /* ── 표시 도우미 ── */
-function fmtDurKo(secs) {
-  if (!secs) return '—';
-  const h = Math.floor(secs / 3600), m = Math.floor((secs % 3600) / 60), s = Math.floor(secs % 60);
-  if (h > 0) return `${h}시간 ${m}분 ${s}초`;
-  if (m > 0) return `${m}분 ${s}초`;
-  return `${s}초`;
-}
-
-function fmtDate(d) {
-  if (!d) return '—';
-  const s = String(d);
-  if (/^\d{8}$/.test(s)) return s.slice(0,4) + '/' + s.slice(4,6) + '/' + s.slice(6,8);
-  return s.replace(/-/g, '/');
-}
-
 function esc(s) { return YS.escapeHtml(s); }   // 공유 모듈로 일원화(따옴표까지 이스케이프 — 텍스트 노드 안전)

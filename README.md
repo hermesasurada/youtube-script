@@ -1,7 +1,7 @@
 # youtube-script
 
 YouTube 영상을 **전사(whisper.cpp) → LLM 요약 → 키프레임 리포트**로 만드는 로컬 Flask 앱.
-웹 UI에서 URL/파일을 큐에 넣으면 SSE로 진행상황을 스트리밍하고, 결과는 SQLite(FTS5) 이력으로 검색한다.
+웹 UI에서 URL을 큐에 넣으면 순서대로 전사·요약하고, 결과는 SQLite(FTS5) 이력으로 검색한다.
 
 ## 구성
 
@@ -10,7 +10,7 @@ YouTube 영상을 **전사(whisper.cpp) → LLM 요약 → 키프레임 리포�
 | `app.py` | 서버 진입점(로깅·FD 한도·DB 초기화·서버 실행, 라우트 모듈 등록) |
 | `yt_web.py` | Flask 앱 객체·원격 접근 제한·응답 압축·공용 글꼴 |
 | `yt_core.py` | 공용 설정(경로·실행 파일·모델 환경변수)·작업 상태·md 저장/파싱 |
-| `yt_transcribe.py` / `yt_jobs.py` | whisper 전사·붕괴 판정 / URL·파일 전사 작업(다운로드·썸네일·오디오 보관) |
+| `yt_transcribe.py` / `yt_jobs.py` | whisper 전사·붕괴 판정 / URL 전사 작업(다운로드·썸네일·오디오 보관) |
 | `yt_summary.py` / `yt_models.py` / `yt_titles.py` | 요약 생성·다듬기·한눈 요약 / 모델 설정·라벨·`_llm_text` / 제목 한국어 표기 |
 | `llm_runners.py` | 계열별 LLM 실행기(Claude·Codex·Grok·Gemini)·Claude 스트리밍·이미지 판정(`run_vision`) |
 | `yt_queue.py` / `yt_blog.py` | 처리 큐 도우미 / 블로그 발행 도우미 |
@@ -22,7 +22,7 @@ YouTube 영상을 **전사(whisper.cpp) → LLM 요약 → 키프레임 리포�
 | `tools/` | 일회용·보수용 스크립트(일괄 재요약·압축률 소급·오디오 보관 소급) |
 | `templates/` | `index.html`(데스크톱) · `mobile.html`(모바일 이력) |
 | `static/js/common.js` | 공유 모듈(`window.YS`): 마크다운 렌더·이스케이프·이력 API·키프레임 라이트박스 |
-| `static/js/index.js`, `static/js/index-*.js` | 데스크톱 UI 로직(큐·SSE·모달·이력) — 읽는 순서는 `AGENTS.md` 코드 구조 |
+| `static/js/index.js`, `static/js/index-*.js` | 데스크톱 UI 로직(큐·모달·이력) — 읽는 순서는 `AGENTS.md` 코드 구조 |
 | `static/css/index.css` | 데스크톱 스타일 |
 | `prompt.txt` | 요약 프롬프트(반드시 `{transcript}` 플레이스홀더 포함) |
 

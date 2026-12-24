@@ -46,14 +46,12 @@ def next_label(attempt: int, alt_attempts) -> str:
 
 def download_with_retry(url: str, opts: dict, *, alt_attempts, retryable: Callable[[str], bool],
                         after_download: Callable[[], None] | None = None,
-                        on_retry: Callable[[int, int, str, Exception], None] | None = None,
-                        should_stop: Callable[[], bool] | None = None) -> None:
+                        on_retry: Callable[[int, int, str, Exception], None] | None = None) -> None:
     """`opts`로 `url`을 받는다. 다시 해 볼 만한 실패면 최대 두 번 더 시도하고, 아니면 그 예외를 그대로 올린다.
 
     alt_attempts    대체 클라이언트를 쓸 시도 번호(1~3)
     after_download  받은 뒤 검사 — 예외를 내면 그 시도는 실패로 친다(스트림 잘림 감지)
     on_retry        (시도 번호, 쉬는 초, 다음 시도 이름, 예외) — 알림·로그
-    should_stop     취소 확인 — 참이면 재시도하지 않고, 쉬는 동안에도 1초마다 본다
     """
     import yt_dlp
     for attempt in (1, 2, 3):
@@ -68,16 +66,9 @@ def download_with_retry(url: str, opts: dict, *, alt_attempts, retryable: Callab
             return
         except Exception as e:
             wait = RETRY_WAIT.get(attempt)
-            if wait is None or not retryable(str(e)) or (should_stop is not None and should_stop()):
+            if wait is None or not retryable(str(e)):
                 raise
             if on_retry is not None:
                 on_retry(attempt, wait, next_label(attempt, alt_attempts), e)
-            if not wait:
-                continue
-            if should_stop is None:
+            if wait:
                 time.sleep(wait)
-                continue
-            for _ in range(wait):
-                if should_stop():
-                    raise
-                time.sleep(1)

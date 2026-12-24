@@ -75,7 +75,7 @@ def process_video(v: dict, prompt: str, *, skip_claude: bool = False,
             db.queue_set_txt_path(v["id"], txt_path)
             log(f"[resume] DB에서 완성 전사 복구: {os.path.basename(txt_path)}")
     if not txt_path or not os.path.isfile(txt_path):
-        payload = {"source": "url", "url": url}
+        payload = {"url": url}
         if v.get("start_sec"):
             payload["start_sec"] = int(v["start_sec"])   # 구간 전사(시작 시각 지정)
         r = requests.post(f"{cm_base.BASE}/start", json=payload, timeout=30).json()
@@ -96,9 +96,9 @@ def process_video(v: dict, prompt: str, *, skip_claude: bool = False,
             if st == "done":
                 txt_path = res.get("txt_path")
                 break
-            if st in ("error", "cancelled"):
+            if st == "error":
                 detail = (res.get("error_message") or "").strip()
-                raise RuntimeError(f"전사 {st}" + (f": {detail[:160]}" if detail else ""))
+                raise RuntimeError("전사 error" + (f": {detail[:160]}" if detail else ""))
         if not txt_path:
             raise RuntimeError("전사 시간초과")
         db.queue_set_txt_path(v["id"], txt_path)

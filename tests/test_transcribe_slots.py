@@ -4,9 +4,7 @@
 Gemini 결과는 whisper JSON 모양으로 써서 뒤 단계(시각 마커·말 없는 영상·붕괴 판정)가 그대로 탄다.
 """
 import json
-import queue
 import sqlite3
-import threading
 
 import app
 import db
@@ -96,7 +94,7 @@ def test_migration_v30_and_storage(tmp_path, monkeypatch):
 
 def _job(tmp_path, total=600.0):
     jid = "tr-test"
-    yt_core.jobs[jid] = {"queue": queue.Queue(), "stop_event": threading.Event(), "meta": {"title": "t"}}
+    yt_core.jobs[jid] = {"meta": {"title": "t"}}
     audio = tmp_path / "a.mp3"
     audio.write_bytes(b"x")
     return jid, str(audio)
@@ -112,10 +110,7 @@ def test_slot_loop_falls_through_to_next(tmp_path, monkeypatch):
     rc = yt_jobs._transcribe_with_slots(jid, audio, "auto", "4", 600.0)
     assert rc == 0 and calls == [PAID, "whisper"]
     assert yt_core.jobs[jid]["transcriber"] == WHISPER
-    msgs = []
-    while not yt_core.jobs[jid]["queue"].empty():
-        msgs.append(yt_core.jobs[jid]["queue"].get())
-    assert any("다음 슬롯" in str(m) for m in msgs)
+    assert yt_core.jobs[jid]["last_log"] == "HTTP 429 (한도 초과)"
 
 
 def test_slot_loop_long_video_skips_free(tmp_path, monkeypatch):
@@ -153,12 +148,8 @@ def test_settings_api_roundtrip():
 
 def test_free_slot_retries_twice_30s_apart(monkeypatch):
     """2026-12-11 사용자 지시: 무료 칸은 실패하면 30초 간격으로 2회 재시도(유료·키 없음은 재시도 없음)."""
-    import threading
-    import queue as _queue
-    import yt_core
-    yt_core.jobs["t-free"] = {"queue": _queue.Queue(), "stop_event": threading.Event()}
     waits = []
-    monkeypatch.setattr(yt_core.jobs["t-free"]["stop_event"], "wait", lambda s: waits.append(s) or False)
+    monkeypatch.setattr(yt_asr.time, "sleep", waits.append)
     results = iter([(1, "HTTP 503: high demand"), (1, "HTTP 503: high demand"), (0, "")])
     calls = []
     monkeypatch.setattr(yt_asr, "_gemini_once", lambda j, a, v, title=None: calls.append(v) or next(results))

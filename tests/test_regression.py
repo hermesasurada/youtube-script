@@ -1931,10 +1931,7 @@ def test_keyframe_gpt_can_be_first_vision_model(monkeypatch):
 
 
 def _make_job(job_id, meta=None):
-    import queue as _queue
-    import threading as _threading
     yt_core.jobs[job_id] = {
-        "queue": _queue.Queue(), "stop_event": _threading.Event(),
         "status": "running", "result": None, "output_file": None,
         "error_stage": "", "error_message": "", "meta": meta or {},
     }
@@ -2789,7 +2786,7 @@ def test_downloaded_audio_is_archived_then_pruned(monkeypatch, tmp_path):
     job_id = "archive-audio"
     _make_job(job_id, meta={"duration": 1800})
     try:
-        yt_jobs._finish_transcription(job_id, str(audio), 0, str(tmp_path / "ok.md"), delete_audio=True)
+        yt_jobs._finish_transcription(job_id, str(audio), 0, str(tmp_path / "ok.md"))
         assert yt_core.jobs[job_id]["status"] == "done"
         assert not audio.exists()
         kept = list(archive.glob("*/a.mp3"))
@@ -2803,8 +2800,6 @@ def test_whisper_first_pass_uses_ctx64_vad_and_chunks_skip_vad(tmp_path, monkeyp
     """2026-10-31 옵션 적용: 1차는 --max-context 64 + VAD + no-speech 0.6, 구간 분할은 VAD를 끈다
     (--offset-t/--duration이 VAD로 줄인 타임라인에 적용되기 때문). VAD 모델이 없으면 VAD 없이 돈다."""
     import io
-    import queue as _queue
-    import threading as _threading
 
     vad = tmp_path / "vad.bin"; vad.write_bytes(b"x")
     monkeypatch.setattr(yt_transcribe, "VAD_MODEL_PATH", str(vad))
@@ -2820,7 +2815,7 @@ def test_whisper_first_pass_uses_ctx64_vad_and_chunks_skip_vad(tmp_path, monkeyp
             return 0
     monkeypatch.setattr(subprocess, "Popen", P)
     jid = "t-vad"
-    yt_core.jobs[jid] = {"queue": _queue.Queue(), "stop_event": _threading.Event()}
+    yt_core.jobs[jid] = {}
     try:
         yt_transcribe._run_whisper(jid, "a.mp3", "ko", "4", 300)
         first = cmds[-1]
@@ -2844,9 +2839,6 @@ def test_whisper_first_pass_uses_ctx64_vad_and_chunks_skip_vad(tmp_path, monkeyp
 
 def test_collapse_with_ctx64_first_pass_goes_straight_to_chunks(monkeypatch):
     """1차가 이미 컨텍스트 64면 붕괴 시 같은 재전사를 건너뛰고 구간 분할로 간다. 끄면(-1) 예전처럼 ctx64 먼저."""
-    import queue as _queue
-    import threading as _threading
-
     for first_ctx, expect in ((64, ["pass1", "chunk"]), (-1, ["pass1", "ctx64", "chunk"])):
         calls = []
         monkeypatch.setattr(yt_transcribe, "_FIRST_CONTEXT", first_ctx)
@@ -2858,7 +2850,7 @@ def test_collapse_with_ctx64_first_pass_goes_straight_to_chunks(monkeypatch):
         monkeypatch.setattr(yt_jobs, "_finish_transcription", lambda *a, **k: None)
         monkeypatch.setattr(yt_core, "get_file_duration", lambda p: 300)
         jid = f"t-col{first_ctx}"
-        yt_core.jobs[jid] = {"queue": _queue.Queue(), "stop_event": _threading.Event()}
+        yt_core.jobs[jid] = {}
         try:
             yt_jobs._transcribe_and_finish(jid, "a.mp3", "ko", "4", 300, "x.md")
         finally:

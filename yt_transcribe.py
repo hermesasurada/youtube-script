@@ -300,7 +300,6 @@ def resolve_language(job_id: str, audio_path: str, language: str, total: float, 
     whisper와 Cohere 칸이 같이 쓴다 — Cohere는 언어를 안 주면 영어로 받아 적어서 여기 결과가 필요하다."""
     if language != "auto":
         return language
-    q = yt_core.jobs[job_id]["queue"]
     cached = yt_core.jobs.get(job_id, {}).get("resolved_language")
     if cached:                       # 붕괴 재전사 등 같은 오디오를 다시 돌릴 때
         return cached
@@ -310,10 +309,6 @@ def resolve_language(job_id: str, audio_path: str, language: str, total: float, 
     if chosen:
         yt_core.jobs.setdefault(job_id, {})["resolved_language"] = chosen
         yt_core.jobs[job_id]["alt_language"] = alt
-        how = ("제작자 선언 언어 우선(표본 %s %.0f%%)" % (detected, p * 100)
-               if chosen == declared and detected and chosen != detected
-               else "본문 표본 기준")
-        q.put(f"언어 감지: {chosen} — {how}")
         log.info("language detected: %s (p=%.2f, declared=%s, alt=%s) %s",
                  chosen, p, declared or "-", alt or "-", os.path.basename(audio_path))
         return chosen
@@ -328,18 +323,11 @@ def _run_whisper(job_id: str, audio_path: str, language: str,
                  output_prefix: str | None = None, vad: bool | None = None) -> int:
     """whisper.cpp 1회 실행. offset/duration/output_prefix는 구간 분할 재전사용.
     max_context=None이면 1차 기본값(_FIRST_CONTEXT), vad=None이면 구간 지정이 없을 때만 VAD."""
-    q    = yt_core.jobs[job_id]["queue"]
-    stop = yt_core.jobs[job_id]["stop_event"]
 
     language = resolve_language(job_id, audio_path, language, total, threads)
 
-    # 동시 전사 제한: 슬롯을 못 얻으면 대기 안내 후 블로킹 획득.
-    if not yt_core._transcribe_sem.acquire(blocking=False):
-        q.put("다른 전사가 진행 중입니다 — 대기열에서 대기...")
-        yt_core._transcribe_sem.acquire()
+    yt_core._transcribe_sem.acquire()      # 동시 전사 제한
     try:
-        if stop.is_set():
-            return -1
         cmd = [yt_core.WHISPER_EXE, "-m", yt_core.MODEL_PATH, "-f", audio_path,
                "--language", language, "--threads", threads,
                "--output-json", "--temperature", "0",
@@ -363,23 +351,16 @@ def _run_whisper(job_id: str, audio_path: str, language: str,
             cmd,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=yt_core.BASE_DIR,
         )
-        yt_core.jobs[job_id]["proc"] = proc
         for raw in iter(proc.stdout.readline, b""):
-            if stop.is_set():
-                proc.kill()
-                break
             line = raw.decode("utf-8", errors="replace").rstrip("\n")
             if line.startswith("whisper_print_timings"):
                 continue
             if line.strip():
                 yt_core.jobs[job_id]["last_log"] = line.strip()
-            q.put(line)
-            yt_core._emit_progress(q, line, total)
         try:
             proc.wait(timeout=60)          # stdout EOF 후엔 즉시 끝나야 함 — 좀비 방지 안전망
         except subprocess.TimeoutExpired:
             proc.kill(); proc.wait()
-        yt_core.jobs[job_id]["proc"] = None
         return proc.returncode
     finally:
         yt_core._transcribe_sem.release()
@@ -468,8 +449,6 @@ def _run_whisper_chunked(job_id: str, audio_path: str, language: str,
     붕괴는 컨텍스트가 스스로를 강화해 생기므로 구간 경계마다 컨텍스트를 끊으면
     한 구간이 무너져도 나머지는 살아남는다. 결과는 audio_path + ".json"에 쓴다.
     """
-    q = yt_core.jobs[job_id]["queue"]
-    stop = yt_core.jobs[job_id]["stop_event"]
     total_ms = int(max(total, 0) * 1000)
     if total_ms <= 0:
         return -1
@@ -477,11 +456,8 @@ def _run_whisper_chunked(job_id: str, audio_path: str, language: str,
     chunks: list[tuple[int, str]] = []
     n = (total_ms + step - 1) // step
     for i in range(n):
-        if stop.is_set():
-            return -1
         off = i * step
         prefix = f"{audio_path}.chunk{i:03d}"
-        q.put(f"구간 분할 재전사 {i + 1}/{n} ({yt_core._format_duration(off / 1000)}~)")
         rc = _run_whisper(job_id, audio_path, language, threads, total, max_context=0,
                           offset_ms=off, duration_ms=min(step, total_ms - off),
                           output_prefix=prefix, vad=False)

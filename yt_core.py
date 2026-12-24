@@ -12,7 +12,6 @@ try:
 except ImportError:
     pass
 
-import queue
 import re
 import shutil
 import subprocess
@@ -30,11 +29,9 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 jobs: dict[str, dict] = {}
 jobs_lock = threading.Lock()
 
-TIMESTAMP_RE = re.compile(r'\[(\d{2}):(\d{2}):(\d{2})\.(\d{3})\s*-->')
 
 # ── 플랫폼 어댑터 ─────────────────────────────────────────────────────
 IS_WIN = sys.platform.startswith("win")
-IS_MAC = sys.platform == "darwin"
 EXE    = ".exe" if IS_WIN else ""
 
 def _resolve_binary(name: str) -> str:
@@ -279,20 +276,6 @@ def _parse_yaml_front_matter(text: str) -> dict:
 
 def _parse_md(md_path: str) -> tuple[dict, str]:
     return document_io.read_markdown(md_path)
-
-
-# ── Transcription core ────────────────────────────────────────────────
-
-def _emit_progress(q: queue.Queue, line: str, total: float) -> None:
-    m = TIMESTAMP_RE.search(line)
-    if m and total > 0:
-        current = (int(m.group(1)) * 3600 + int(m.group(2)) * 60
-                   + int(m.group(3)) + int(m.group(4)) / 1000)
-        q.put({"type": "progress", "pct": min(99, int(current / total * 100))})
-
-
-def _stage(q: queue.Queue, stage: str) -> None:
-    q.put({"type": "stage", "stage": stage})
 
 
 def _history_item_from_payload(data: dict):

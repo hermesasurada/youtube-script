@@ -413,18 +413,13 @@ FREE_RETRY_WAIT_SEC = float(os.environ.get("GEMINI_FREE_RETRY_WAIT_SEC", "30"))
 def run_gemini(job_id: str, audio_path: str, value: str, *, title: str | None = None) -> tuple[int, str]:
     """Gemini 칸 하나. 무료 칸은 실패하면 30초 간격으로 2회 더 시도한 뒤 다음 칸으로 넘긴다(2026-12-11 사용자 지시 —
     yt 2487: 무료가 503 '수요 몰림'으로 5초 만에 실패해 바로 유료로 넘어갔다). 키가 없으면 다시 하지 않는다."""
-    import yt_core
     rc, reason = _gemini_once(job_id, audio_path, value, title=title)
     if rc == 0 or parse(value)[1] != "free" or reason.startswith("Gemini 무료 키 없음"):
         return rc, reason
-    stop = yt_core.jobs[job_id]["stop_event"]
     for n in range(1, FREE_RETRIES + 1):
-        yt_core.jobs[job_id]["queue"].put(
-            f"{label_of(value)} 무료 실패: {reason[:120]} — {FREE_RETRY_WAIT_SEC:.0f}초 뒤 재시도 {n}/{FREE_RETRIES}")
         log.warning("gemini free failed (%s) — retry %d/%d in %.0fs: %s", reason[:120], n, FREE_RETRIES,
                     FREE_RETRY_WAIT_SEC, os.path.basename(audio_path))
-        if stop.wait(FREE_RETRY_WAIT_SEC):
-            return 1, "중지됨"
+        time.sleep(FREE_RETRY_WAIT_SEC)
         rc, reason = _gemini_once(job_id, audio_path, value, title=title)
         if rc == 0:
             return rc, reason
@@ -436,7 +431,6 @@ def _gemini_once(job_id: str, audio_path: str, value: str, *, title: str | None 
 
     이력은 llm_log에 1행(service yt, purpose transcribe). 무료 키는 cost 0으로 남긴다."""
     import yt_core
-    q = yt_core.jobs[job_id]["queue"]
     _provider, target, model = parse(value)
     key = api_key(target)
     if not key:
@@ -452,13 +446,11 @@ def _gemini_once(job_id: str, audio_path: str, value: str, *, title: str | None 
         uploaded = None
         try:
             if os.path.getsize(audio_path) > INLINE_MAX:
-                q.put("Gemini 전사: 오디오 업로드 중…")
                 uploaded = _upload(audio_path, mime, key)
                 part = {"type": "audio", "uri": uploaded["uri"], "mime_type": mime}
             else:
                 with open(audio_path, "rb") as fh:
                     part = {"type": "audio", "data": base64.b64encode(fh.read()).decode(), "mime_type": mime}
-            q.put(f"{label_of(value)} 전사 요청 중…")
             t0 = time.time()
             resp = _interaction(part, key, model, vocab)
         except urllib.error.HTTPError as e:
@@ -486,7 +478,6 @@ def _gemini_once(job_id: str, audio_path: str, value: str, *, title: str | None 
         for w in words:
             langs[w.get("language_code") or "?"] = langs.get(w.get("language_code") or "?", 0) + 1
         top = ", ".join(f"{k} {v}" for k, v in sorted(langs.items(), key=lambda kv: -kv[1])[:3])
-        q.put(f"{label_of(value)} 완료: {time.time() - t0:.0f}초, 단어 {len(words)}개({top})")
         log.info("gemini transcribe ok: %s %s %.0fs words=%d langs=%s vocab=%d", value,
                  os.path.basename(audio_path), time.time() - t0, len(words), top, len(vocab))
         return 0, ""
@@ -558,22 +549,16 @@ def cohere_segments(raw: dict) -> list[dict]:
 def run_cohere(job_id: str, audio_path: str, value: str, language: str) -> tuple[int, str]:
     """Cohere 칸 하나 → `<audio>.json`(whisper 모양). (0, '') 성공 / (1, 사유) 실패.
 
-    whisper와 같은 전사 세마포어를 잡는다(같은 GPU). 중지 버튼이면 프로세스를 죽인다.
+    whisper와 같은 전사 세마포어를 잡는다(같은 GPU).
     이력은 llm_log에 1행(provider local, purpose transcribe, cost 0 — 2026-12-13 사용자 지시). 세마포어를 잡은 뒤부터 잰다."""
     import yt_core
-    q = yt_core.jobs[job_id]["queue"]
-    stop = yt_core.jobs[job_id]["stop_event"]
     for path, what in ((COHERE_PYTHON, "mlx-audio 파이썬"), (COHERE_MODEL, "모델 폴더"), (COHERE_SCRIPT, "실행 스크립트")):
         if not os.path.exists(path):
             return 1, f"Cohere {what} 없음({path})"
     lang = cohere_language(language)
     raw_path, log_path = audio_path + ".cohere.json", audio_path + ".cohere.log"
-    if not yt_core._transcribe_sem.acquire(blocking=False):
-        q.put("다른 전사가 진행 중입니다 — 대기열에서 대기...")
-        yt_core._transcribe_sem.acquire()
+    yt_core._transcribe_sem.acquire()
     try:
-        if stop.is_set():
-            return 1, "중지됨"
         title = (yt_core.jobs[job_id].get("meta") or {}).get("title")
         call = llm_gateway.llm_begin("local", parse(value)[2], purpose="transcribe", title=title, backend="mlx-audio",
                                      meta={"audio_sec": round(yt_core.get_file_duration(audio_path) or 0, 1),
@@ -586,7 +571,6 @@ def run_cohere(job_id: str, audio_path: str, value: str, language: str) -> tuple
                                status="timeout" if reason.startswith("시간 초과") else "error")
         return rc, reason
     finally:
-        yt_core.jobs[job_id]["proc"] = None
         yt_core._transcribe_sem.release()
         for p in (raw_path, log_path):
             try:
@@ -598,25 +582,16 @@ def run_cohere(job_id: str, audio_path: str, value: str, language: str) -> tuple
 def _cohere_proc(job_id: str, audio_path: str, value: str, lang: str, raw_path: str,
                  log_path: str) -> tuple[int, str, dict]:
     """실행·변환 본체 → (rc, 사유, 이력 meta 추가분)."""
-    import yt_core
-    q = yt_core.jobs[job_id]["queue"]
-    stop = yt_core.jobs[job_id]["stop_event"]
-    q.put(f"{label_of(value)} 전사 시작(언어 {lang})…")
     t0 = time.time()
     with open(log_path, "w", encoding="utf-8") as logf:
         proc = subprocess.Popen([COHERE_PYTHON, "-I", COHERE_SCRIPT, audio_path, raw_path, lang, COHERE_MODEL],
                                 stdout=logf, stderr=subprocess.STDOUT)
-        yt_core.jobs[job_id]["proc"] = proc
-        while proc.poll() is None:
-            if stop.wait(1):
-                proc.kill()
-                proc.wait()
-                return 1, "중지됨", {}
-            if time.time() - t0 > COHERE_TIMEOUT:
-                proc.kill()
-                proc.wait()
-                return 1, f"시간 초과({COHERE_TIMEOUT}초)", {}
-    yt_core.jobs[job_id]["proc"] = None
+        try:
+            proc.wait(timeout=COHERE_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+            return 1, f"시간 초과({COHERE_TIMEOUT}초)", {}
     try:
         with open(log_path, encoding="utf-8", errors="replace") as fh:
             tail = [l.strip() for l in fh.read().splitlines() if l.strip()]
@@ -632,8 +607,6 @@ def _cohere_proc(job_id: str, audio_path: str, value: str, lang: str, raw_path: 
         return 1, "빈 결과", info
     with open(audio_path + ".json", "w", encoding="utf-8") as fh:
         json.dump({"transcription": segs, "transcriber": value, "language": lang}, fh, ensure_ascii=False)
-    q.put(f"{label_of(value)} 완료: {time.time() - t0:.0f}초(모델 적재 {raw.get('load_sec')}초), "
-          f"{len(raw.get('text') or '')}자")
     log.info("cohere transcribe ok: %s %s lang=%s %.0fs chars=%d", value, os.path.basename(audio_path), lang,
              time.time() - t0, len(raw.get("text") or ""))
     return 0, "", info
