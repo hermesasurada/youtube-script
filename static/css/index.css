@@ -875,7 +875,6 @@ button.hist-card-uploader:hover { color: var(--highlight); text-decoration: unde
   justify-content: center;
   z-index: 2000;
   padding: 2.5rem 1.5rem 2rem;
-  backdrop-filter: blur(2px);
 }
 .sum-overlay[hidden] { display: none !important; }
 .sum-panel {
@@ -1473,7 +1472,7 @@ header h1 { font-size: var(--fs-xl); }
 .hist-bm-btn { border-radius: var(--radius); }
 .hist-thumb-dur { border-radius: var(--radius-xs); }
 
-.sum-overlay { background: rgba(10, 12, 15, .58); backdrop-filter: blur(5px); }
+.sum-overlay { background: rgba(10, 12, 15, .58); }   /* 배경 흐림(backdrop-filter)은 쓰지 않는다 — 로컬 LLM과 GPU가 겹치면 스크롤이 끊긴다(2026-12-26) */
 .sum-panel { max-width: 860px; border-radius: var(--radius-lg); }   /* 일반형 폭 960→860(2026-11-01 사용자 지시) — 캡처 2장 배치는 그대로라 이미지도 함께 작아진다. 몰입형은 .sum-panel.immersive */
 .sum-panel-hdr { gap: .55rem; padding: .75rem 1rem; }
 .sum-panel-badge {
@@ -1521,8 +1520,6 @@ header h1 { font-size: var(--fs-xl); }
 /* ── Utility panels: 처리 큐 · 채널 모니터 · 프롬프트 ──────────────── */
 .utility-overlay {
   background: rgba(15, 17, 20, .68);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
 }
 .utility-panel {
   width: min(94vw, 900px);
