@@ -387,6 +387,15 @@ def _v32(c) -> None:
     c.execute("PRAGMA user_version = 32")
 
 
+def _v33(c) -> None:
+    # v33: 꺼진 채널 영상의 라이브 상태(2026-12-26 사용자 지시 — 아직 게시되지 않은 라이브는 목록에서 숨긴다).
+    # NULL=미확인, is_upcoming·is_live=공개 전(다시 확인), 그 밖(was_live·not_live·unavailable…)=확인 끝.
+    cols = {r[1] for r in c.execute("PRAGMA table_info(off_feed)")}
+    if "live" not in cols:
+        c.execute("ALTER TABLE off_feed ADD COLUMN live TEXT")
+    c.execute("PRAGMA user_version = 33")
+
+
 MIGRATIONS = [
     (1, _v1),
     (2, _v2),
@@ -419,4 +428,5 @@ MIGRATIONS = [
     (30, _v30),
     (31, _v31),
     (32, _v32),
+    (33, _v33),
 ]

@@ -336,6 +336,8 @@ async function toggleSummaryRead(btn) {
   }
 }
 let _immersive = false;
+const IMM_MIN_FIGS = 3;      // 캡처가 이보다 적은 글은 몰입형 기억이 있어도 일반형으로 연다
+let _immAuto = false;        // 지금 글이 보기 상태 기억을 따르는가(캡처 IMM_MIN_FIGS장 이상)
 
 /* ── 본문 글자크기 배율(−/+) — 일반/몰입 두 본문 공통, 소제목(h2·h3)도 따라가고 제목·표는 고정. 로컬 저장 ── */
 const _READER_MIN = 0.8, _READER_MAX = 1.6, _READER_STEP = 0.08;
@@ -430,12 +432,14 @@ async function openSummaryModal(itemId, title) {
     bodyEl.scrollTop = 0;
     _updateSumProgress(bodyEl);
     // 캡처 이미지가 있을 때만 몰입형 버튼 노출
-    const hasImg = !!bodyEl.querySelector('.kf-strip');
-    document.getElementById('sum-immersive-btn').hidden = !hasImg;
+    const figs = bodyEl.querySelectorAll('.kf-strip figure').length;
+    _immAuto = figs >= IMM_MIN_FIGS;
+    document.getElementById('sum-immersive-btn').hidden = !figs;
     document.getElementById('sum-panel-footer').hidden = false;
-    // 마지막으로 고른 보기 상태를 기억(기본 'immersive'). 버튼이 보이는 폭(>900px)에서만 자동 몰입(되돌리기 보장)
+    // 마지막으로 고른 보기 상태를 기억(기본 'immersive'). 버튼이 보이는 폭(>900px)에서만 자동 몰입(되돌리기 보장).
+    // 캡처가 2장 이하면 기억과 상관없이 일반형으로 연다(2026-12-26 사용자 지시)
     const pref = localStorage.getItem('immViewMode') || 'immersive';
-    if (hasImg && window.innerWidth > 900 && pref === 'immersive') _setImmersive(true);
+    if (_immAuto && window.innerWidth > 900 && pref === 'immersive') _setImmersive(true);
   } catch (e) {
     _summaryMd = '';
     bodyEl.innerHTML = `<p class="sum-error">오류: ${e.message}</p>`;
@@ -444,7 +448,8 @@ async function openSummaryModal(itemId, title) {
 
 function toggleImmersive() {
   _setImmersive(!_immersive);
-  localStorage.setItem('immViewMode', _immersive ? 'immersive' : 'normal');   // 사용자 선택을 로컬에 기억
+  // 사용자 선택을 로컬에 기억 — 캡처가 적어 일반형으로 연 글에서 누른 것은 그 글에만 쓴다(다른 글의 기억을 바꾸지 않는다)
+  if (_immAuto) localStorage.setItem('immViewMode', _immersive ? 'immersive' : 'normal');
 }
 
 /** 일반 ↔ 몰입형 전환. 몰입형은 좌측 이미지 갤러리 + 우측 텍스트(스트립 제거)로 재구성. */

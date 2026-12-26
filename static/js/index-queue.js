@@ -180,12 +180,12 @@ async function refreshQueueModal() {
       const dsBtn = isRecent ? '' : YS.queueFlag('distill', v, { toggle: canToggle,
         onclick: `toggleQueueDistill(${v.id}, ${v.distill_on === false ? 'true' : 'false'})` });
       const result = isRecent ? `<div class="q-result">${YS.queueResult(v)}</div>` : '';
-      const ctl = (movable || capBtn || dsBtn || extraCtl) ? `
+      const ctl = (waiting || capBtn || dsBtn || extraCtl) ? `
         <span class="q-ctl">${capBtn}${dsBtn}${extraCtl}${movable ? `
           <button onclick="moveQueueItem(${v.id},'top')" title="맨 위로">⤒</button>
           <button onclick="moveQueueItem(${v.id},'up')" title="위로">↑</button>
           <button onclick="moveQueueItem(${v.id},'down')" title="아래로">↓</button>
-          <button onclick="moveQueueItem(${v.id},'bottom')" title="맨 아래로">⤓</button>
+          <button onclick="moveQueueItem(${v.id},'bottom')" title="맨 아래로">⤓</button>` : ''}${waiting ? `
           <button class="q-del" onclick="cancelQueueItem(${v.id})" title="취소">×</button>` : ''}
         </span>` : '';
       return `<div class="q-row">

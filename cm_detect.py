@@ -77,7 +77,7 @@ def rss_recent(channel_id: str) -> list[dict]:
 def collect_off_feed(channels: list[dict] | None = None, now: datetime | None = None) -> int:
     """자동처리를 끈 채널의 최근 영상 메타만 모은다(2026-12-13 사용자 지시 — 큐 팝업 '꺼진 채널' 탭에서 골라 큐에 넣는다).
 
-    큐에는 넣지 않고 전사·필터 판정(yt-dlp)도 하지 않는다. 게시 db.OFF_FEED_DAYS(3)일 안의 영상만 두고 지난 것은 지운다.
+    큐에는 넣지 않고 전사도 하지 않는다. yt-dlp는 길이를 모르는 영상이 공개 전 라이브인지 볼 때만 쓴다(`_check_off_feed_live`). 게시 db.OFF_FEED_DAYS(3)일 안의 영상만 두고 지난 것은 지운다.
     쇼츠는 뺀다(자동처리도 늘 빼는 것). 길이는 RSS에 없어 새 영상이 보일 때만 채널 /videos 페이지를 한 번 읽어 채운다.
     RSS가 실패하면 채널 페이지로 대신한다(게시 시각은 근사). 새로 들어온 건수를 돌려준다.
     """
@@ -120,8 +120,38 @@ def collect_off_feed(channels: list[dict] | None = None, now: datetime | None = 
         if n:
             log(f"[off-feed] {title}: 새 영상 {n}건")
         added += n
+    _check_off_feed_live(now)
     db.off_feed_prune()
     return added
+
+
+def _check_off_feed_live(now: datetime) -> None:
+    """길이를 모르는 꺼진 채널 영상이 아직 게시되지 않은 라이브인지 확인한다(2026-12-26 사용자 지시 — 목록에서 숨긴다).
+
+    RSS는 예정 라이브를 보통 영상과 똑같이 싣고, 길이는 라이브만 비므로 그때만 묻는다. 예정·방송 중이면 끝날 때까지
+    다시 확인하고, 끝나면 길이를 채워 목록에 보인다. 일시 오류면 판정을 비워 다음 주기에 다시 본다.
+    """
+    if cm_base.yt_dlp is None:
+        return
+    for v in db.off_feed_live_due(now.isoformat()):
+        try:
+            # 포맷이 없어도 예외 대신 메타를 받는다 — 예정 라이브의 live_status·시작 시각이 여기서 나온다
+            with cm_base.yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True,
+                                           "ignore_no_formats_error": True}) as ydl:
+                info = ydl.extract_info(v["url"], download=False)
+        except Exception as e:
+            if _META_PERMANENT_RE.search(str(e)):
+                db.off_feed_set_live(v["yt_id"], "unavailable")
+            continue
+        live = info.get("live_status") or "not_live"
+        start = info.get("release_timestamp") if live != "not_live" else None
+        unreleased = live in db.OFF_FEED_UNRELEASED
+        db.off_feed_set_live(
+            v["yt_id"], live,
+            published=datetime.fromtimestamp(start, timezone.utc).isoformat() if start else None,
+            duration=None if unreleased else int(info.get("duration") or 0) or None)
+        if live != v["live"]:
+            log(f"[off-feed] {v['title']}: {live}{' → 숨김' if unreleased else ''}")
 
 
 def channel_title(channel_id: str) -> str:

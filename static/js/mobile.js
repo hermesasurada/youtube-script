@@ -680,12 +680,12 @@ async function loadQueueM() {
       const dsBtn = isRecent ? '' : YS.queueFlag('distill', v, { toggle: canToggle, cls: 'q-flag mq-flag',
         onclick: `mqToggleDistill(${v.id}, ${v.distill_on === false ? 'true' : 'false'})` });
       const result = isRecent ? `<div class="q-result">${YS.queueResult(v, 'q-flag mq-flag')}</div>` : '';
-      const ctl = (movable || capBtn || dsBtn || extraCtl) ? `<span class="mq-ctl">${capBtn}${dsBtn}${extraCtl}${movable ? `
+      const ctl = (waitingRow || capBtn || dsBtn || extraCtl) ? `<span class="mq-ctl">${capBtn}${dsBtn}${extraCtl}${movable ? `
           <button onclick="mqMove(${v.id},'top')" aria-label="맨 위로">⤒</button>
           <button onclick="mqMove(${v.id},'up')" aria-label="위로">↑</button>
           <button onclick="mqMove(${v.id},'down')" aria-label="아래로">↓</button>
-          <button onclick="mqMove(${v.id},'bottom')" aria-label="맨 아래로">⤓</button>
-          <button class="mq-del" onclick="mqCancel(${v.id})">×</button>` : ''}</span>` : '';
+          <button onclick="mqMove(${v.id},'bottom')" aria-label="맨 아래로">⤓</button>` : ''}${waitingRow ? `
+          <button class="mq-del" onclick="mqCancel(${v.id})" aria-label="취소">×</button>` : ''}</span>` : '';
       return `<div class="mq-row">
         <span class="mq-st mq-${v.status}">${i ? i + ' · ' : ''}${_Q_ST[v.status] || v.status}</span>
         <div class="mq-main"><div class="mq-title">${attrEsc(v.title || v.yt_id)}</div>

@@ -273,6 +273,9 @@ from db_channels import (  # noqa: E402,F401
     off_feed_known,
     off_feed_upsert,
     off_feed_prune,
+    off_feed_live_due,
+    off_feed_set_live,
+    OFF_FEED_UNRELEASED,
     off_feed_list,
 )
 from db_terms import (  # noqa: E402,F401

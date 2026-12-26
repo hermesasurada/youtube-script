@@ -2823,7 +2823,7 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
       const chips = names.length > 1 ? `<div class="of-chips">${chip('', '전체', d.items.length)}${names.map(n =>
         chip(n, n, d.items.filter(v => v.channel_name === n).length)).join('')}</div>` : '';
       const offNames = d.channels || [];
-      host.innerHTML = `<p class="of-note">자동처리를 끈 채널 ${offNames.length}곳의 최근 ${d.days}일 영상입니다. 메타만 모아 두고(10분마다, 쇼츠 제외) ${d.days}일이 지나면 지웁니다.</p>`
+      host.innerHTML = `<p class="of-note">자동처리를 끈 채널 ${offNames.length}곳의 최근 ${d.days}일 영상입니다. 메타만 모아 두고(10분마다, 쇼츠·공개 전 라이브 제외) ${d.days}일이 지나면 지웁니다.</p>`
         + chips
         + (rows.length ? `<div class="of-list">${rows.map(v => this._row(v)).join('')}</div>`
                        : `<div class="of-empty">${offNames.length ? '최근 영상이 없습니다.' : '자동처리를 끈 채널이 없습니다.'}</div>`);

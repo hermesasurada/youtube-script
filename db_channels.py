@@ -318,6 +318,28 @@ def off_feed_upsert(channel_id: str, vids: list[dict]) -> int:
     return len({v["yt_id"] for v in vids} - known)
 
 
+OFF_FEED_UNRELEASED = ("is_upcoming", "is_live")   # 아직 게시되지 않은 라이브·프리미어(yt-dlp live_status)
+
+
+def off_feed_live_due(now_iso: str) -> list[dict]:
+    """라이브 여부를 물어볼 영상 — 길이를 모르고 아직 판정이 안 났거나 공개 전인 것. 예정 시각 전에는 다시 묻지 않는다."""
+    return [dict(r) for r in db._conn().execute(
+        """SELECT yt_id, url, title, live FROM off_feed
+           WHERE duration IS NULL
+             AND (live IS NULL OR live = 'is_live'
+                  OR (live = 'is_upcoming' AND julianday(COALESCE(published, seen_at)) <= julianday(?)))""",
+        (now_iso,))]
+
+
+def off_feed_set_live(yt_id: str, live: str, *, published: str | None = None, duration: int | None = None) -> None:
+    """라이브 판정을 적는다. published(방송 시작 시각)를 주면 게시 시각을 바꾼다 — 보관 기간을 방송 시작부터 세야
+    예고를 일찍 올린 라이브가 다시보기로 나오기 전에 지워지지 않는다."""
+    with db._lock:
+        db._conn().execute(
+            """UPDATE off_feed SET live = ?, published = COALESCE(?, published), duration = COALESCE(?, duration)
+               WHERE yt_id = ?""", (live, published, duration, yt_id))
+
+
 def off_feed_prune(days: int = OFF_FEED_DAYS) -> int:
     """게시(없으면 처음 본 시각)가 days일을 넘은 메타를 지운다."""
     with db._lock:
@@ -332,7 +354,7 @@ def off_feed_list() -> list[dict]:
 
     이미 전사된 영상, 채널 길이 하한(`min_duration`, 없으면 cm_base.MIN_DUR, 0이면 면제) 이하인 영상,
     제목에 광고 표기가 있는 영상(`cm_detect.is_ad_title`)은 보이지 않는다(2026-12-13 사용자 지시 — 자동처리 필터와
-    같은 기준). 길이를 모르는 영상은 남긴다.
+    같은 기준). 길이를 모르는 영상은 남기되, 아직 게시되지 않은 라이브(예정·방송 중)는 숨긴다(2026-12-26 사용자 지시).
     행은 지우지 않고 목록에서만 거른다 — 채널 길이 설정을 바꾸면 바로 반영된다."""
     import cm_base
     from cm_detect import is_ad_title
@@ -350,6 +372,8 @@ def off_feed_list() -> list[dict]:
         cmin = d.pop("channel_min_duration")
         cmin = cm_base.MIN_DUR if cmin is None else cmin
         if (cmin and d["duration"] and d["duration"] <= cmin) or is_ad_title(d["title"]):
+            continue
+        if d["live"] in OFF_FEED_UNRELEASED:
             continue
         d["state"] = d["queue_status"] or ""
         out.append(d)
