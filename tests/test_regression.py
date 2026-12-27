@@ -1460,9 +1460,10 @@ def test_permanent_metadata_errors_are_not_retried():
     for reason in permanent:
         retryable, _, _, kind = cm_detect._defer_policy(reason)
         assert retryable is False, reason
-        assert kind == "metadata_permanent"
+        assert kind == ("gated" if "members" in reason or "Private" in reason else "metadata_permanent")
 
     transient = [
+        "meta_error:ERROR: [youtube] X: Sign in to confirm you’re not a bot. Use --cookies",
         "meta_error:ERROR: unable to download video data: HTTP Error 429",
         "meta_error:ERROR: read error / connection reset by peer",
         "meta_error:ERROR: The read operation timed out",

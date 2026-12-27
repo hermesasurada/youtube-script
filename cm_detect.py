@@ -143,7 +143,9 @@ def _check_off_feed_live(now: datetime) -> None:
             if _META_PERMANENT_RE.search(str(e)):
                 db.off_feed_set_live(v["yt_id"], "unavailable")
             continue
-        live = info.get("live_status") or "not_live"
+        live = info.get("live_status")
+        if not live:
+            continue          # 요청 제한(429) 때는 예외 없이 빈 메타가 온다 — 판정하지 않고 다음 주기에 다시 본다
         start = info.get("release_timestamp") if live != "not_live" else None
         unreleased = live in db.OFF_FEED_UNRELEASED
         db.off_feed_set_live(
@@ -226,11 +228,15 @@ def filter_verdict(url: str, min_dur: int = cm_base.MIN_DUR, *, allow_live: bool
 #  실제로 멤버십 전용·삭제 영상 21건이 각 8회씩 재시도된 뒤 failed로 쌓인 적이 있다.)
 _META_TRANSIENT_RE = re.compile(
     r"timed?\s?out|timeout|connection|network|temporar|"
-    r"too many requests|http error (?:429|5\d\d)|"
+    r"too many requests|http error (?:429|5\d\d)|not a bot|"              # 'not a bot' = 요청 과다 제한(429와 함께 온다)
     r"unable to (?:download|connect|open)|read error|remote end closed|"
     r"getaddrinfo|ssl|handshake",
     re.I,
 )
+# 멤버십 전용·비공개는 며칠 뒤 전체 공개되기도 한다(멤버 선공개). 큐에 한 번 적힌 영상은 새 영상으로 보지 않으므로
+# 따로 다시 확인한다(2026-12-27 사용자 승인: 발견 뒤 최대 60시간 만에 공개된 7편이 처리되지 않았다).
+_GATED_RE = re.compile(r"available to this channel|members[- ]only|join this channel|private video|is private", re.I)
+_GATED_RECHECK_S = 6 * 3600
 _META_PERMANENT_RE = re.compile(
     r"available to this channel|members[- ]only|join this channel|"      # 멤버십 전용
     r"has been removed|removed by the uploader|video unavailable|"        # 삭제
@@ -259,7 +265,10 @@ _SERVER_RESTART_RE = re.compile(
 
 
 def _defer_policy(reason: str) -> tuple[bool, int, int, str]:
-    """Return retryable, delay seconds, max checks, normalized error kind."""
+    """Return retryable, delay seconds, max checks, normalized error kind.
+
+    'gated'(멤버십 전용·비공개)는 재시도 대상이 아니라 건너뛴 채 delay마다 공개 여부만 본다(recheck_gated).
+    """
     if reason.startswith("live_skip:"):
         return False, 0, 0, "live_skipped"     # 자동 감지 라이브는 확정 제외(2026-11-03 사용자 지시)
     if reason.startswith("live:is_upcoming"):
@@ -276,6 +285,8 @@ def _defer_policy(reason: str) -> tuple[bool, int, int, str]:
         # 일시 장애를 먼저 본다 — "temporarily unavailable"이 영구 패턴에 걸리지 않도록
         if _META_TRANSIENT_RE.search(body):
             return True, 1800, 6, "metadata_transient"
+        if _GATED_RE.search(body):
+            return False, _GATED_RECHECK_S, 0, "gated"
         if _META_PERMANENT_RE.search(body):
             return False, 0, 0, "metadata_permanent"
         return True, 1800, 3, "metadata_unknown"   # 미상은 짧게만 재확인(폭주 방지)
@@ -344,6 +355,45 @@ def recheck_deferred(channels: list[dict], *, dry: bool = False) -> int:
             log(f"[deferred] 확정 제외 [{reason}]: {item['title'][:50]}")
             if not dry:
                 db.queue_set_status(item["id"], "skipped", reason)
+                if error_kind == "gated":
+                    db.queue_watch_gated(item["id"], reason, delay)
+    return activated
+
+
+def recheck_gated(channels: list[dict], *, dry: bool = False) -> int:
+    """멤버십 전용·비공개로 건너뛴 영상이 전체 공개됐는지 다시 본다. 공개됐으면 pending으로 올린다.
+
+    상태는 skipped 그대로라 큐 대기 목록에 보이지 않는다. 확인 기간(db.GATED_DAYS)은 queue_watch_gated가 끊는다.
+    """
+    by_channel = {row["channel_id"]: row for row in channels}
+    activated = 0
+    for item in db.queue_due_gated():
+        channel = by_channel.get(item.get("channel_id"))
+        if not channel or not channel.get("enabled") or db.find_by_yt_id(item["yt_id"]):
+            if not dry:
+                db.queue_set_status(item["id"], "skipped", item["reason"])     # 확인 예약을 지운다
+            continue
+        cmin = channel["min_duration"] if channel.get("min_duration") is not None else cm_base.MIN_DUR
+        ok, reason = filter_verdict(item["url"], cmin)
+        if ok:
+            log(f"[gated] 전체 공개됨 → pending: {item['title'][:50]}")
+            if not dry:
+                db.queue_activate(item["id"], reset_attempts=True)
+            activated += 1
+            continue
+        if dry:
+            continue
+        retryable, delay, max_attempts, error_kind = _defer_policy(reason)
+        if error_kind == "gated":
+            db.queue_watch_gated(item["id"], reason, delay)
+        elif error_kind in ("metadata_transient", "metadata_unknown"):
+            db.queue_watch_gated(item["id"], item["reason"], _GATED_RECHECK_S)  # 이번엔 못 물어봤다 — 다음 차례에
+        elif retryable:
+            db.queue_defer(item["id"], reason, error_kind=error_kind,
+                           retry_after_seconds=delay, max_attempts=max_attempts)
+        else:
+            log(f"[gated] 확정 제외 [{reason}]: {item['title'][:50]}")
+            db.queue_set_status(item["id"], "skipped", reason)
     return activated
 
 
@@ -362,7 +412,7 @@ def _parse_ts(stamp) -> datetime | None:
 def poll_channels(dry: bool = False) -> int:
     """활성 채널 폴 → 신규 pending 적재. 새로 pending에 넣은 건수 반환."""
     channels = db.list_channels()
-    queued = recheck_deferred(channels, dry=dry)
+    queued = recheck_deferred(channels, dry=dry) + recheck_gated(channels, dry=dry)
     for ch in channels:
         if not (ch.get("title") or "").strip() and not dry:
             # 등록 때 이름을 못 읽은 채널은 다음 주기에 채운다(화면에 핸들만 보이지 않게)
@@ -431,7 +481,7 @@ def poll_channels(dry: bool = False) -> int:
                         v["yt_id"], v["url"], v["title"], cid,
                         status="deferred" if retryable else "skipped",
                         reason=reason,
-                        retry_after_seconds=delay if retryable else None,
+                        retry_after_seconds=delay or None,     # gated는 skipped인 채로 다음 확인 시각만 갖는다
                         error_kind=error_kind,
                     )
                 continue

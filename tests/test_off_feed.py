@@ -172,6 +172,11 @@ def test_unreleased_live_is_hidden_until_replay(monkeypatch, tmp_path):
     assert ids() == {"VOD", "NET", "MEM"}
     assert sorted(_YDL.calls) == ["live", "mem", "net"]            # 길이를 아는 영상은 묻지 않는다
 
+    # 요청 제한(429) 때는 예외 없이 live_status가 빈 메타가 온다 — 일반 영상으로 확정하지 않는다
+    _YDL.answers["net"] = {"live_status": None, "duration": None}
+    cm_detect.collect_off_feed(now=NOW)
+    assert next(r for r in db.off_feed_live_due(NOW.isoformat()))["yt_id"] == "NET"
+
     # 예정 시각 전에는 다시 묻지 않는다. 일시 오류만 다시 보고, 영구 오류는 끝
     _YDL.calls = []
     _YDL.answers["net"] = {"live_status": "not_live", "duration": 700}

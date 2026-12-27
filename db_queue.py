@@ -501,6 +501,29 @@ def queue_due_deferred(limit: int = 100) -> list[dict]:
     return [dict(row) for row in rows]
 
 
+# 멤버십 전용·비공개로 건너뛴 영상을 다시 확인하는 기간(발견일부터)
+GATED_DAYS = 7
+
+
+def queue_watch_gated(qid: int, reason: str, delay: int | float) -> None:
+    """건너뛴 채로 다음 공개 확인을 예약한다. 발견한 지 GATED_DAYS일이 지났으면 예약하지 않는다(확정 제외)."""
+    cutoff = (datetime.now() - timedelta(days=GATED_DAYS)).strftime("%Y-%m-%d %H:%M:%S")
+    with db._lock:
+        db._conn().execute(
+            """UPDATE watch_queue SET status = 'skipped', reason = ?, error_kind = 'gated',
+                      next_retry_at = CASE WHEN added_at >= ? THEN ? END, updated_at = ?
+                WHERE id = ?""",
+            (reason, cutoff, db._after(delay), db._now(), qid))
+
+
+def queue_due_gated(limit: int = 3) -> list[dict]:
+    """공개 확인 차례가 된 영상. 한 주기에 몇 건만 물어 유튜브 요청이 몰리지 않게 한다."""
+    return [dict(r) for r in db._conn().execute(
+        """SELECT * FROM watch_queue
+            WHERE status = 'skipped' AND error_kind = 'gated' AND next_retry_at <= ?
+            ORDER BY next_retry_at, id LIMIT ?""", (db._now(), limit))]
+
+
 def queue_recover_stale(stale_seconds: int = 10800) -> int:
     cutoff = (datetime.now() - timedelta(seconds=stale_seconds)).strftime("%Y-%m-%d %H:%M:%S")
     now = db._now()
