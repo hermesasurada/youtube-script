@@ -1,121 +1,114 @@
-"""요약 모델 상태 점검 — Claude·Grok·GPT CLI가 지금 쓸 수 있는지 보고 처리를 시작할지 정한다(`summarizer_gate`).
+"""요약 모델 상태 — 처리를 시작해도 되는지(`summarizer_gate`), 한도·인증으로 막혔으면 언제까지 쉴지(`hold`).
 
-한도·장애처럼 '전체가 막힌' 실패(`_is_systemic`)와 영상 하나의 실패를 가른다
-(2026-11-17 channel_monitor에서 분리).
+상태를 알아보려고 모델을 부르지 않는다. 2026-12-29까지는 영상마다 Haiku에게 "ok"를 답하게 했는데, 이력에 남지 않는
+호출이 하루 약 9번이었고 Haiku가 답한다고 요약 모델이 된다는 보장도 없었다. 지금은 실제 요약의 실패 문구로 판단한다.
 """
 from __future__ import annotations
 
 import cm_base  # noqa: F401 — 알림용 환경 파일을 먼저 읽는다(아래 환경변수 기본값이 그 뒤에 잡히도록)
+from datetime import datetime, timedelta
+import json
 import os
 import re
 import llm_gateway
 
 
-# ── 요약 경로 가용성 가드 ───────────────────────────────────────────────
-# 서버(app.py) 요약: Claude primary → Grok 폴백(GROK_FALLBACK).
-# 예전에는 Claude 헬스만 보고 큐 전체를 막아 Grok 폴백이 의미 없었음.
-# 게이트는 "요약 가능한 경로가 하나라도 있으면 진행"으로 본다.
 class ClaudeUnavailable(Exception):
-    """사용량 한도/인증/장애 등 LLM 요약 경로 전부 실패 — 큐 정지 후 다음 주기 재시도 대상."""
+    """지정한 요약 모델이 모두 실패 — 영상 탓이 아니라 나중에 다시 하면 되는 실패."""
 
 
-# 사용량 한도·인증·서버장애 등 '재시도하면 나아질' systemic 신호 패턴
-_SYSTEMIC = re.compile(
-    # 주의: 403/500/503은 yt-dlp/ffmpeg의 HTTP 오류(봇차단 등)와 겹쳐 오판하므로 제외.
-    r"usage limit|session limit|rate.?limit|too many requests|\b429\b|\b401\b|\b529\b"
-    r"|authenticat|unauthor|credit balance|quota|exceeded|overloaded|api error"
+# 사용량 한도·인증 — 풀릴 때까지 어떤 영상도 요약할 수 없다. 영상 하나에만 해당할 수 있는 'API Error: 400' 같은 것은
+# 넣지 않는다(그 영상 때문에 큐 전체가 멈춘다).
+_BLOCKED = re.compile(
+    r"hit your [^.]{0,30}limit|usage limit|session limit|credit balance|quota"
+    r"|authenticat|unauthor|oauth|invalid api key|/login|\b401\b"
     r"|사용 한도|세션 한도|한도 초과|인증",
     re.I,
 )
+# 위에 더해, 기다리면 나아질 서버 장애. 403/500/503은 yt-dlp·ffmpeg의 HTTP 오류(봇차단 등)와 겹쳐 오판하므로 뺀다.
+_SYSTEMIC = re.compile(
+    r"rate.?limit|too many requests|\b429\b|\b529\b|exceeded|overloaded|api error", re.I)
 
-# app.py 와 동일 기본값 (env로 맞춤)
-GROK_FALLBACK = os.environ.get("GROK_FALLBACK", "1") != "0"
+HOLD_DEFAULT_SEC = 3600       # 풀리는 시각을 알 수 없을 때
+HOLD_MAX_SEC = 6 * 3600       # 주간 한도처럼 멀어도 이 간격으로는 한 번 확인한다
+_RESET_RE = re.compile(
+    r"(?:resets|try again at)\s+(?:(?P<mon>[A-Z][a-z]{2})[a-z]*\.?\s+(?P<day>\d{1,2})(?:st|nd|rd|th)?,?\s+"
+    r"(?:\d{4},?\s+)?(?:at\s+)?)?(?P<h>\d{1,2})(?::(?P<m>\d{2}))?\s*(?P<ap>[ap])m", re.I)
+
+
+def is_blocked(msg: str) -> bool:
+    """'A 실패 / B 실패'로 이어진 사유가 **모두** 한도·인증인가 — 하나라도 일시 장애면 평소처럼 곧 다시 해 본다."""
+    return all(_BLOCKED.search(part) for part in (msg or "").split(" / "))
 
 
 def _is_systemic(msg: str) -> bool:
-    return bool(_SYSTEMIC.search(msg or ""))
+    return bool(_BLOCKED.search(msg or "") or _SYSTEMIC.search(msg or ""))
 
 
-def _claude_bin() -> str:
-    return llm_gateway.resolve_claude_bin()
-
-
-def _grok_bin() -> str:
-    return llm_gateway.resolve_grok_bin()
-
-
-def _gpt_bin() -> str:
-    return llm_gateway.resolve_codex_bin()
-
-
-def claude_healthy() -> tuple[bool, str]:
-    """저가 프로브로 Claude CLI 가용성 확인. (정상?, 사유)."""
+def _reset_time(match: re.Match, now: datetime) -> datetime | None:
+    """'resets 9:40pm (Asia/Seoul)' · 'try again at Dec 31st, 2026 5:46 PM' → 이 컴퓨터 시각(CLI가 현지 시각으로 적는다)."""
     try:
-        r = llm_gateway.run_command(
-            [_claude_bin(), "-p", "--model", "haiku", "reply with: ok"],
-            timeout=90,
-        )
-    except Exception as e:
-        return False, f"claude 실행 오류: {e}"
-    if r.timed_out:
-        return False, "헬스체크 타임아웃(90s)"
-    out = r.stdout.strip()
-    err = r.stderr.strip()
-    # stdin 경고 등은 노이즈
-    err = re.sub(r"Warning: no stdin data received.*?(?:\n|$)", "", err, flags=re.I).strip()
-    blob = (out + " " + err).strip()
-    if r.returncode != 0 or not out or _is_systemic(blob):
-        return False, (blob or f"rc={r.returncode}")[:200]
-    return True, ""
+        hour = int(match["h"]) % 12 + (12 if match["ap"].lower() == "p" else 0)
+        at = now.replace(hour=hour, minute=int(match["m"] or 0), second=0, microsecond=0)
+        if match["mon"]:
+            month = datetime.strptime(match["mon"].title(), "%b").month
+            at = at.replace(month=month, day=int(match["day"]))
+            return at.replace(year=at.year + 1) if at < now - timedelta(days=180) else at
+        # 날짜가 없으면 다음에 오는 그 시각. 막 지난 시각은 내일이 아니라 지금 풀린 것이다.
+        return at + timedelta(days=1) if at < now - timedelta(minutes=30) else at
+    except ValueError:
+        return None
 
 
-def grok_fallback_ready() -> tuple[bool, str]:
-    """app.py 요약 Grok 폴백을 시도할 수 있는지(바이너리 존재 + 플래그). 실제 호출은 안 함."""
-    if not GROK_FALLBACK:
-        return False, "GROK_FALLBACK=0"
-    b = _grok_bin()
-    if not os.path.exists(b):
-        return False, f"grok 없음 ({b})"
-    return True, b
+def hold_seconds(msg: str, now: datetime | None = None) -> int:
+    """막힌 실패 문구 → 쉴 시간(초). 여러 모델이 막혔으면 가장 먼저 풀리는 쪽."""
+    now = now or datetime.now()
+    resets = [t for t in (_reset_time(m, now) for m in _RESET_RE.finditer(msg or "")) if t]
+    if not resets:
+        return HOLD_DEFAULT_SEC
+    wait = (min(resets) - now).total_seconds() + 120      # 정각에는 아직 막혀 있을 수 있다
+    return int(max(300, min(wait, HOLD_MAX_SEC)))
 
 
-def summarizer_gate(model_order=None) -> tuple[bool, str, str]:
-    """큐 drain 진입 게이트.
+def _models(slots) -> list[str]:
+    return sorted(str(s["model"]) for s in slots)
 
-    Returns:
-        (proceed, mode, detail)
-        mode: "opus" | "gpt" | "grok" | "gemini" | "none"
-    저장된 순서에서 실행 가능한 첫 모델을 고른다. 실제 요청에서는 그 모델부터
-    남은 순서를 서버에 전달해 인증·한도 오류까지 순차 폴백한다.
+
+def hold(msg: str, slots) -> datetime:
+    """요약 모델이 모두 막힌 것을 적어 두고 풀리는 시각을 돌려준다. 요약 슬롯을 바꾸면 바로 풀린다."""
+    until = datetime.now() + timedelta(seconds=hold_seconds(msg))
+    tmp = cm_base.HOLD_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"until": until.isoformat(timespec="seconds"), "models": _models(slots)}, f)
+    os.replace(tmp, cm_base.HOLD_PATH)
+    return until
+
+
+def held_until(slots) -> datetime | None:
+    try:
+        with open(cm_base.HOLD_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+        until = datetime.fromisoformat(data["until"])
+        return until if until > datetime.now() and data["models"] == _models(slots) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def summarizer_gate(families) -> tuple[bool, str, str]:
+    """요약 슬롯의 계열 순서에서 실행할 수 있는 첫 계열 → (진행?, 계열, 건너뛴 사유).
+
+    실행 파일·API 키가 있는지만 본다. 실제 요청에서는 그 계열의 첫 슬롯부터 남은 순서를 서버에 넘겨
+    인증·한도 오류까지 순차 폴백한다. 요약 슬롯에 없는 계열은 고르지 않는다.
     """
-    explicit = model_order is not None
-    default = llm_gateway.MODEL_KEYS if explicit else ("opus", "grok")
-    order = llm_gateway.normalize_model_order(model_order or default, default=default)
-    if explicit and isinstance(model_order, (list, tuple)):
-        # Gemini(API 키) 계열은 옛 3계열 순번에 없어 normalize가 버린다 — 슬롯에서 온 순서를 앞에 두고
-        # 옛 규칙의 나머지(기본 계열 보충)를 뒤에 잇는다. 옛 계열만 오면 결과는 예전과 같다.
-        keep = llm_gateway.MODEL_KEYS + (llm_gateway.GEMINI_FAMILY,)
-        asked = [k for k in dict.fromkeys(str(x).strip().lower() for x in model_order) if k in keep]
-        if llm_gateway.GEMINI_FAMILY in asked:
-            order = asked + [k for k in order if k not in asked]
     failures = []
-    for key in order:
-        if key == llm_gateway.NONE_KEY:
-            break
-        if key == "opus":
-            ok, detail = claude_healthy()
-        elif key == "gpt":
-            path = _gpt_bin()
-            ok, detail = os.path.exists(path), path
-        elif key == "grok":
-            path = _grok_bin()
-            ok = os.path.exists(path) and (explicit or GROK_FALLBACK)
-            detail = path if ok else ("GROK_FALLBACK=0" if not explicit else f"grok 없음 ({path})")
-        elif key == llm_gateway.GEMINI_FAMILY:
+    for key in families:
+        if key == llm_gateway.GEMINI_FAMILY:
             ok, detail = llm_gateway.gemini_ready()
         else:
-            continue
+            path = {"opus": llm_gateway.resolve_claude_bin, "gpt": llm_gateway.resolve_codex_bin,
+                    "grok": llm_gateway.resolve_grok_bin}[key]()
+            ok, detail = bool(path) and os.access(path, os.X_OK), f"실행 파일 없음 ({path})"
         if ok:
-            return True, key, ("; ".join(failures) if failures else "")
+            return True, key, "; ".join(failures)
         failures.append(f"{key}: {detail}")
     return False, "none", "; ".join(failures)

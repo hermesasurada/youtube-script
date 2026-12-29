@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import tempfile
@@ -133,27 +134,48 @@ def _run_gemini(prompt, *, model, effort, purpose, title, timeout, postprocess):
         return _finish_text(call, "gemini", text or "", postprocess)
 
 
+def _image_message(prompt: str, images: list[str]) -> str:
+    """Claude CLI stream-json 입력 한 줄 — '이미지 n' 글자와 이미지를 번갈아 싣고 끝에 지시문을 둔다."""
+    content: list[dict] = []
+    for n, path in enumerate(images, 1):
+        with open(path, "rb") as f:
+            data = base64.b64encode(f.read()).decode()
+        content += [{"type": "text", "text": f"이미지 {n}"},
+                    {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": data}}]
+    content.append({"type": "text", "text": prompt})
+    return json.dumps({"type": "user", "message": {"role": "user", "content": content}}, ensure_ascii=False) + "\n"
+
+
 def run_vision(family: str, prompt: str, *, model: str, images: list[str], title: str | None, timeout: int,
-               finish: Callable, claude_bin: Callable[[], str], claude_env: Callable[[], dict],
-               grok_default_model: str = ""):
+               finish: Callable, claude_bin: Callable[[], str], grok_default_model: str = ""):
     """이미지를 보는 단일턴 호출(purpose='vision') → (finish가 돌려준 값, 실행 오류 문자열).
 
     family는 'claude'·'gpt'·'grok'. 실행 결과(ProcessResult)를 `finish(call, 결과)`에 넘기고 그 반환값을 그대로
     돌려준다 — 응답 해석과 실패 기록은 호출처(캡처: kf_vision)가 정한다. CLI를 띄우지도 못한 경우만
     (None, 오류)를 돌려준다. 추론 수준은 넘기지 않는다.
 
-      claude  프롬프트 안 @경로를 Read 도구로 읽는다. 도구가 필요해 cli_minimal 인자는 못 붙이지만 프롬프트 캐시
-              (1시간 캐시 쓰기는 입력 단가 2배)와 홈 자동 메모리는 끈 환경(claude_env)으로 돈다(2026-11-09).
+      claude  stream-json 입력으로 이미지를 직접 첨부하고 최소 구성 인자(cli_minimal)를 붙인다(2026-12-29). 프롬프트의
+              @경로로 읽히면 CLI 기본 지시문·도구 정의가 호출마다 약 8.8만 토큰 붙고, 파일을 다시 읽느라 턴이 늘면
+              이미지 전체가 다시 실렸다(같은 8장 105,198 → 18,733토큰).
       gpt     Codex CLI에 이미지를 직접 첨부한다.
       grok    이미지 첨부 옵션이 없지만 프롬프트의 @경로를 읽어 비전이 동작한다(TUI가 뜨지 않도록 --prompt-file 단일턴).
+
+    이미지는 images 순서대로 1부터 번호가 붙는다(claude·grok은 번호 글자를 함께 싣고, gpt는 첨부 순서).
     """
     if family == "claude":
         with llm_gateway.llm_track("claude", model, purpose="vision", title=title,
                                    backend="cli") as call:
+            try:
+                message = _image_message(prompt, images)
+            except OSError as e:
+                llm_gateway.llm_fill(call, fail=e)
+                return None, f"이미지 읽기 오류: {e}"
             r = llm_gateway.run_command(
-                [claude_bin(), "-p", "--model", model, "--output-format", "json", prompt],
-                timeout=timeout, env=claude_env())
-            stdout, usage = llm_gateway.unwrap_claude_json(r.stdout or "")
+                [claude_bin(), "-p", "--model", model, "--input-format", "stream-json",
+                 "--output-format", "stream-json", "--verbose", *llm_gateway.claude_minimal_args()],
+                input_text=message, timeout=timeout)
+            events = [line for line in (r.stdout or "").splitlines() if '"type":"result"' in line.replace(" ", "")]
+            stdout, usage = llm_gateway.unwrap_claude_json(events[-1] if events else r.stdout or "")
             llm_gateway.llm_fill(call, usage=usage)
             r = llm_gateway.ProcessResult(r.returncode, stdout, r.stderr, r.timed_out)
             return finish(call, r), ""
@@ -181,7 +203,7 @@ def run_vision(family: str, prompt: str, *, model: str, images: list[str], title
                                    title=title, backend="cli") as call:
             tf = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8")
             try:
-                tf.write(prompt)
+                tf.write(prompt + "\n\n" + "\n".join(f"이미지 {n}: @{path}" for n, path in enumerate(images, 1)))
                 tf.close()
                 cmd = [grok, "--prompt-file", tf.name, "--output-format", "json"]
                 if selected_model:

@@ -16,7 +16,7 @@ YouTube 영상을 전사(whisper.cpp)하고 한국어로 요약·캡처해 서�
   - Claude stream-json 요약은 `stream_claude`가 맡는다(모니터 슬롯 경로·수동 경로가 함께 쓴다).
   - app 쪽은 `yt_models._llm_text`와 얇은 래퍼(`_summarize_with_gpt/grok/gemini`, 제목 번역·한눈 요약용 `_TITLE_TR_PROVIDERS`)만 둔다 — 새 계열은 `llm_runners.run_text`에 분기 하나와 `_llm_text` 기본 모델 한 줄로 붙인다.
   - Grok 문체 보정(`_GROK_STYLE_NOTE`)은 `_summarize_with_grok` 래퍼가 붙인다.
-  - 이미지를 보는 호출은 `run_vision`이 맡는다(캡처). 응답 해석과 실패 기록은 호출처가 `finish`로 넘긴다. 추론 수준·CLI 최소 구성 인자는 붙이지 않는다(Read 도구가 필요하다).
+  - 이미지를 보는 호출은 `run_vision`이 맡는다(캡처). 응답 해석과 실패 기록은 호출처가 `finish`로 넘긴다. Claude에는 이미지를 stream-json 입력에 base64로 직접 싣고 CLI 최소 구성 인자를 붙인다(2026-12-29) — `@경로`로 열게 하면 도구 정의가 호출마다 약 8.8만 토큰 붙고 같은 이미지를 여러 번 다시 읽기도 한다. 추론 수준은 붙이지 않는다.
 - **app.py는 진입점만**(2단계)
   - 기능별 모듈은 `yt_web`(Flask 앱·원격 접근 제한 `_REMOTE_DATA_ALLOWED`·압축), `yt_core`(설정·jobs·md 도구), `yt_transcribe`, `yt_jobs`, `yt_models`, `yt_summary`, `yt_titles`, `yt_queue`, `yt_blog`, 라우트 `routes_main/summary/queue/channels/history/media`다.
   - 라우트 모듈은 `from yt_web import app`으로 `@app.route`를 그대로 쓴다(Blueprint 아님). app.py가 라우트 모듈을 가져와야 라우트가 붙는다(`ROUTE_MODULES`).
@@ -48,7 +48,7 @@ YouTube 영상을 전사(whisper.cpp)하고 한국어로 요약·캡처해 서�
   - `keyframe_report.py`에는 진입점 `generate_keyframes`와 요약 md에 끼워 넣는 코드만 남는다.
   - 캡처 설정은 `kf_base` 한 곳이고 테스트는 `monkeypatch.setattr(kf_base, "FRAME_WIDTH", …)`처럼 거기 값을 바꾼다.
 - **채널 감시는 `cm_*` 네 모듈 + 진입점**(11-17)
-  - `cm_base`(설정값·알림용 환경 파일 읽기·재시도 간격) / `cm_health`(요약 모델 상태 점검 `summarizer_gate`) / `cm_notify`(텔레그램 알림) / `cm_detect`(신규 영상 감지·걸러내기·큐 적재 `poll_channels`, `_defer_policy`).
+  - `cm_base`(설정값·알림용 환경 파일 읽기·재시도 간격) / `cm_health`(쓸 수 있는 요약 계열 고르기 `summarizer_gate`, 한도·인증으로 막혔을 때 큐 쉬기 `hold`) / `cm_notify`(텔레그램 알림) / `cm_detect`(신규 영상 감지·걸러내기·큐 적재 `poll_channels`, `_defer_policy`).
   - **텔레그램은 실패·경고만 보낸다**(2026-11-19 사용자 지시): 자동 요약 완료·캡처 재시도 성공·캡처 재시도 예약은 로그(`youtube-monitor.out.log`)에만 남긴다. 캡처가 다시 해 볼 수 없게 실패하면 '⚠️ 캡처 실패 — 요약은 완료'로 알린다. 성공 알림을 되살리지 말 것.
   - `channel_monitor.py`에는 영상 처리(`process_video`)·큐 비우기(`drain`)·`main`만 남는다. launchd가 부르는 파일 이름은 그대로다.
   - **`cm_base`가 환경 파일을 읽은 뒤에 토큰·기본값을 잡는다** — 감시기의 다른 모듈은 `cm_base`를 먼저 불러온다. 서버(`routes_channels`)는 채널 ID 확인에 `cm_detect`만 불러온다.
@@ -71,7 +71,8 @@ YouTube 영상을 전사(whisper.cpp)하고 한국어로 요약·캡처해 서�
 - 요약 선택지는 `llm_gateway.SUMMARY_MODEL_CHOICES` 하나다(Claude·Codex·Grok·Gemini 실행기의 카탈로그 text 모델). Grok 구체 모델 ID도 받는다. `opus` 별칭은 Claude CLI의 최신 Opus로 풀린다.
 - **요약 슬롯**: 1~5개, 슬롯마다 구체 모델+추론. 큐 영상마다 시작 슬롯을 한 칸씩 넘기고, 실패하면 같은 순환의 다음 슬롯이 받는다. 같은 모델을 여러 칸에 두는 것은 시작 비중을 높이는 용도다(사용자 결정).
 - 실패 폴백(`yt_summary._summary_attempts`)은 모델별 첫 등장만 남겨 방금 실패한 모델을 다시 부르지 않는다(추론만 다른 같은 모델도 한 번).
-- 저장은 `monitor_settings.summary_slots`·`summary_cursor`, 원자적 예약은 `db.reserve_monitor_summary_slots`. 게이트(`summarizer_gate`)는 계열 단위라 슬롯 계열 순서로 묻고, 쓸 수 있는 계열의 첫 슬롯부터 `/summarize`에 `slots`로 넘긴다.
+- 저장은 `monitor_settings.summary_slots`·`summary_cursor`, 원자적 예약은 `db.reserve_monitor_summary_slots`. 게이트(`summarizer_gate`)는 계열 단위라 슬롯 계열 순서로 묻고, 쓸 수 있는 계열의 첫 슬롯부터 `/summarize`에 `slots`로 넘긴다. 게이트는 등록된 계열의 실행 파일·키 유무만 보고 모델을 부르지 않는다(시험 호출은 한도 도달을 알려 주지 못한 채 호출만 늘렸다, 2026-12-29).
+- **모든 요약 모델이 한도·인증으로 막히면 큐 전체를 쉰다**(2026-12-29, `cm_health.hold`): 오류 문구의 재설정 시각까지(5분~6시간, 시각이 없으면 1시간) 영상을 꺼내지 않고, 막힌 영상은 `queue_unclaim`으로 되돌려 시도 횟수를 쓰지 않는다. 재시도 5회 × 20분은 5시간 한도보다 짧아 영상을 포기할 수 있었다. 알림은 쉬기 시작할 때 한 번. 상태는 `~/.hermes/youtube-monitor.hold.json`(env `MONITOR_HOLD`)이고 요약 슬롯을 바꾸면 바로 풀린다. 일부 모델만 막혔거나 다른 오류가 섞이면 종전 재시도 규칙을 따른다. 캡처만 막혔을 때도 쉬지만, 슬롯에 Gemini(이미지 불가)가 있으면 캡처 재시도만 미룬다.
 - 수동 요약처럼 모델 하나만 필요한 경로는 `yt_models._model_versions()`(계열별 첫 슬롯)를 쓴다.
 - **Gemini는 구독 CLI가 아니라 API 키**로 부른다(계열 키 `gemini`, `hermes-llm-log/gemini_api.py`, 키 `~/.hermes/gemini.env`). 요약 슬롯·제목 번역·한눈 요약에 쓰고 실패·한도 초과는 다음 순번이 받는다. 옛 3계열 순번(`MODEL_KEYS`·`SLOT_COUNT`)에는 넣지 않으며 게이트는 키 유무만 본다. **캡처(비전)·인명 검색에는 쓰지 않는다**(이미지·웹 검색 러너 없음).
 - **제목 번역 모델**: 저장값 `monitor_settings.title_model/title_effort`(`yt_titles._title_tr_setting`)가 먼저 맡고, 실패한 묶음만 요약 슬롯 순번(추론 기본값)으로 넘긴다. 저장값이 비면 `TITLE_TR_MODEL`·`TITLE_TR_REASONING`. 로컬 모델은 러너가 없어 서버가 400으로 거부한다.
@@ -175,7 +176,7 @@ YouTube 영상을 전사(whisper.cpp)하고 한국어로 요약·캡처해 서�
 - 결과는 `~/.hermes/data/person_names.db`(yt·td 공유)에 쌓인다. **확인 실패는 영구다 — 다시 검색하지 않는다**(사용자 결정). 다시 등장한 인물의 소개만 30일마다 재확인하고(철자 고정), 소개 창·블로그 팝업에 'YYYY.MM 확인'을 붙인다.
 - **증권사·리서치 애널리스트는 국적과 무관하게 인명 소개에 넣지 않는다**(`persons.analyst=1`, 사용자 결정). 한국인 애널리스트는 검색도 하지 않고, 외국인은 철자 교정을 위해 검색은 한다.
 - **제목·메타정보는 교정 대상이 아니다**(yt·td 공통): `name_fix.process`는 `## 2.`(없으면 `## 3.`) 앞은 그대로 두고 본문만 바꾼다. 파일 쓰기는 캡처 주입과 같은 잠금(`document_io.summary_lock`)을 쓴다.
-- **회사명 전사 오류 교정**(2026-12-12 사용자 지시 — 오처리가 최소가 되도록 보수적으로): 인명 단계 뒤에 `name_resolver.resolve_companies`가 돈다. 찾기(인명 판별 모델, `company-detect`)가 문맥과 안 맞는 회사 표기만 의심하고, 의심 표기는 문서당 2개까지 웹 검색(인명 검색 모델, `company-lookup`)한다.
+- **회사명 전사 오류 교정**(2026-12-12 사용자 지시 — 오처리가 최소가 되도록 보수적으로): 인명과 함께 한 번에 찾는다(`name_resolver.detect_transcribed`, 인명 판별 모델, 이력 용도 `name-detect` — 2026-12-29 통합 전에는 같은 본문을 두 번 읽혔다). 문맥과 안 맞는 회사 표기만 의심하고, 인명 단계 뒤 `resolve_companies`가 의심 표기는 문서당 2개까지 웹 검색(인명 검색 모델, `company-lookup`)한다.
   - **다음이 모두 맞을 때만 바꾼다**: ① 검색이 '적힌 이름은 틀림·high' ② 서로 다른 사이트 2곳 이상의 인용에 고칠 이름 ③ 고칠 이름이 기업 등록부 회사(표기는 등록부 원문) ④ 적힌 이름은 등록부 회사·별칭·티커가 아님(아는 회사끼리는 안 바꾸고 검색도 안 한다) ⑤ 소리 유사 판정(`_sounds_alike`: 로마자는 첫 글자 같고 글자 순서 포함 NSK⊂Nscale, 한글은 등록부 한글 표기와 초성 같고 자모 60%↑).
   - 조사는 등록부 한글 표기의 받침으로 맞춘다(NSK는 → Nscale은). 바꾸면 `<!--COMPANY_FIX: 원래→바뀐-->` 흔적. 전사본(transcript md)은 받아 적은 그대로 둔다.
   - 판정은 `person_names.db`의 `company_fixes`에 **문서 단위**로 남아 재요약 때 검색하지 않는다(다른 글의 같은 표기는 진짜 그 회사일 수 있어 전역 캐시를 두지 않는다). 놓친 회사는 등록부에 추가하면 다음 처리부터 잡힌다.
@@ -231,7 +232,9 @@ YouTube 영상을 전사(whisper.cpp)하고 한국어로 요약·캡처해 서�
 - **캡처 전용 모델 설정은 없다**(사용자 결정). `/keyframes`가 순서를 받지 않으면 `yt_models._capture_order`가 요약 파일의 `SUMMARY_MODEL` 마커로 그 영상을 요약한 모델을 먼저 쓰고, 실패하면 요약 슬롯 순서(중복 제거, vision 가능 모델만)로 넘긴다. 자동모니터·수동 캡처·재요약 배치가 모두 이 경로다.
 - `monitor_settings.capture_models` 열은 남아 있지만 읽지 않는다. **캡처에는 추론 수준을 두지 않는다**(판정은 같고 시간만 는다).
 - **비전에서 Claude Opus는 Sonnet으로 바꿔 부른다**: `_capture_order`가 Opus를 `VISION_OPUS_TO`(env `YT_VISION_OPUS_TO`, 기본 claude-sonnet-5-6)로 바꾼다. 순서를 못 받았거나 요약 슬롯에 vision 모델이 없으면 `VISION_MODEL`(claude-sonnet-5-6). 되돌리기는 `YT_VISION_OPUS_TO=`(빈 값)·`VISION_MODEL=opus`.
-- 비전 Claude CLI 호출은 `DISABLE_PROMPT_CACHING=1`·`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` 환경으로 돈다(`_vision_claude_env`). 이미지 Read 도구가 필요해 cli_minimal 인자는 붙이지 못한다. 비상 스위치 `HERMES_CLI_NO_CACHE=0`·`HERMES_CLI_AUTO_MEMORY=1`. 이미지를 `-i`로 첨부하는 Codex 호출에는 최소 구성을 붙인다.
+- **비전에는 긴 변 960px 축소본을 보낸다**(`kf_base.VISION_MAX_SIDE`, `kf_frames.fit_for_vision`, 저장본은 원래 해상도): 6편 223장 비교에서 최종 캡처가 원본 해상도와 갈리는 정도(48/55 일치)가 같은 해상도로 다시 돌렸을 때(48/55)와 같았고 입력은 절반 이하였다. 낮출 때는 표·기사 글자를 alt에 맞게 읽는지 함께 본다.
+- **판정 응답은 이미지 번호로 받는다**: `{"keep":[{"n","section","scores":[3개],"caption"}],"drop":[번호]}`. 빠진 번호는 그 이미지만 한 번 더 묻고, 그래도 빠지거나 번호가 겹치거나 범위를 벗어나면 실패로 처리해 다음 모델·재시도로 넘긴다 — 빠진 이미지를 '자료 아님'으로 세면 캡처가 조용히 사라진다(12-23 40장 중 7장만 답).
+- 단색·중복 후보를 코드로 미리 거르지 않는다: 같은 6편 223장에서 단색 0장, 거의 같은 화면 0장이었다(후보 추출이 이미 거른다).
 - 비전 입력 토큰은 이미지가 대부분이다. 모델 간 비교는 input+cache_read+cache_write 합으로 한다.
 - **장면전환 프레임은 장면이 끝나기 직전(다음 장면 0.7초 전) 프레임으로 바꾼다**(`_settle_scene_frames`) — 슬라이드는 제목만 띄운 채 시작해 채워진다. 2초 미만 장면은 그대로, 끄려면 `SCENE_SETTLE=0`. 교체는 **후보 상한 뒤에 뽑힌 장면에만** 한다(전 장면을 select 식 하나에 넣으면 ffmpeg가 프레임을 하나도 내지 않는다).
 - **장표 완성 시점으로 옮기기**(`_settle_unfinished_frames`): 영상 전체를 1초 간격으로 훑어 정지 구간을 찾고, 다음 정지 화면이 같은 장표면 최대 `HOLD_MAX_WAIT`(75초)까지 따라가 그 끝 프레임으로 바꾼다.

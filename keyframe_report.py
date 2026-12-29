@@ -249,10 +249,10 @@ def generate_keyframes(summary_md_path: str, url: str, frames_out_dir: str, url_
             item = {"ts": ts, "tmp": path, "file": f"kf_{int(ts):05d}.jpg",
                     "section": v.get("section"), "caption": v.get("caption", "")}
             score_parts = []
-            for key in ("relevance", "information", "readability"):
+            for score in v.get("scores") if isinstance(v.get("scores"), list) else []:
                 try:
-                    score_parts.append(max(0.0, min(5.0, float(v[key]))))
-                except (KeyError, TypeError, ValueError):
+                    score_parts.append(max(0.0, min(5.0, float(score))))
+                except (TypeError, ValueError):
                     pass
             if score_parts:
                 item["_vision_score"] = sum(score_parts) / len(score_parts)

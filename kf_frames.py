@@ -57,6 +57,35 @@ def _probe_duration(video: str) -> float:
         return 0.0
 
 
+def fit_for_vision(paths: list[str], outdir: str) -> list[str]:
+    """비전에 보낼 이미지 — 긴 변이 VISION_MAX_SIDE를 넘으면 outdir에 줄인 사본을 만든다(저장용 원본은 그대로).
+
+    한 영상의 프레임은 크기가 같으므로 첫 장만 잰다. 세로 영상은 폭 1708이면 높이가 3천 px를 넘어
+    여러 장을 첨부할 때의 API 상한(긴 변 2000px)에 걸린다. 줄이지 못하면 원본을 보낸다.
+    """
+    limit = kf_base.VISION_MAX_SIDE
+    try:
+        r = subprocess.run([kf_base.FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries",
+                            "stream=width,height", "-of", "csv=p=0", paths[0]],
+                           capture_output=True, text=True, timeout=kf_base.PROBE_TIMEOUT)
+        if max(int(x) for x in r.stdout.strip().split(",")[:2]) <= limit:
+            return list(paths)
+    except Exception as e:
+        log(f"    [warn] 판정용 이미지 크기 확인 실패, 원본 사용: {e}")
+        return list(paths)
+    out = []
+    for path in paths:
+        target = os.path.join(outdir, os.path.basename(path))
+        try:
+            r = subprocess.run([kf_base.FFMPEG, "-v", "error", "-y", "-i", path, "-vf",
+                                f"scale={limit}:{limit}:force_original_aspect_ratio=decrease", "-q:v", "3", target],
+                               capture_output=True, text=True, timeout=kf_base.PROBE_TIMEOUT)
+            out.append(target if r.returncode == 0 and os.path.exists(target) else path)
+        except subprocess.TimeoutExpired:
+            out.append(path)
+    return out
+
+
 def _evenly_sample(items: list, count: int) -> list:
     if count <= 0:
         return []

@@ -49,8 +49,8 @@ except Exception:  # noqa: BLE001 — 모듈이 없어도 본업은 돈다
     llm_log = None
 
 # CLI 최소 구성(2026-09-30 사용자 지시): 요약·제목 번역·검색어처럼 텍스트 전용 호출은 CLI 자체
-# 시스템 프롬프트·도구 정의를 걷어낸다(hermes-llm-log/cli_minimal.py). 이미지 판독(keyframe
-# Claude는 파일 읽기 도구로 이미지를 연다)에는 붙이지 않는다. 없거나 실패하면 빈 인자 = 예전 구성.
+# 시스템 프롬프트·도구 정의를 걷어낸다(hermes-llm-log/cli_minimal.py). 이미지 판독도 이미지를
+# 입력에 직접 실어 같은 구성으로 부른다(llm_runners.run_vision). 없거나 실패하면 빈 인자 = 예전 구성.
 try:
     import cli_minimal as _cli_minimal
 except Exception:  # noqa: BLE001

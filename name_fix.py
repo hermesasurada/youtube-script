@@ -106,15 +106,19 @@ def process(summary_path: str, *, dry_run: bool = False, on_change=None) -> dict
                                     {f"{s}→{d}" for s, d in mapping}, _NOTE_RE, "NAME_FIX")
 
         detect_choice, lookup_choice = _saved_choices()
+        text = _detect_text(md)
+        found = name_resolver.detect_transcribed(SERVICE, text, title=title,
+                                                 choice=detect_choice)   # 인물·회사 의심을 한 번에
+        if found is None:
+            log.warning("name_fix 찾기 실패(요약은 그대로): %s", os.path.basename(summary_path))
+            return {}
+        people, suspects = found
         res = name_resolver.process_docs(
-            SERVICE, {doc_id(summary_path): {"text": _detect_text(md), "date": _doc_date(summary_path),
-                                             "title": title}},
-            apply_fn=apply, dry_run=dry_run,
-            detect_choice=detect_choice, lookup_choice=lookup_choice)
+            SERVICE, {doc_id(summary_path): {"text": text, "date": _doc_date(summary_path), "title": title}},
+            apply_fn=apply, dry_run=dry_run, found={doc_id(summary_path): people}, lookup_choice=lookup_choice)
         out = (res or {}).get(doc_id(summary_path), {})
         out["changed"] = changed["n"]
-        out["companies"] = _fix_companies(summary_path, md, title, detect_choice, lookup_choice, rewrite,
-                                          dry_run=dry_run)
+        out["companies"] = _fix_companies(summary_path, suspects, title, lookup_choice, rewrite, dry_run=dry_run)
         if out.get("mapping") or out.get("people"):
             log.info("name_fix %s: 치환 %d건 %s, 인물 %d명", os.path.basename(summary_path), changed["n"],
                      out.get("mapping"), len(out.get("people") or []))
@@ -124,13 +128,12 @@ def process(summary_path: str, *, dry_run: bool = False, on_change=None) -> dict
         return {}
 
 
-def _fix_companies(summary_path, md, title, detect_choice, lookup_choice, rewrite, *, dry_run=False) -> list:
+def _fix_companies(summary_path, suspects, title, lookup_choice, rewrite, *, dry_run=False) -> list:
     """회사명 전사 오류 교정(2026-12-12 사용자 지시, 보수적 — 조건은 name_resolver.resolve_companies).
     인명 교정 뒤에 돈다. 결과 목록(바꾼 것은 target이 있다)."""
-    found = name_resolver.resolve_companies(SERVICE, doc_id(summary_path), _detect_text(md),
+    found = name_resolver.resolve_companies(SERVICE, doc_id(summary_path), suspects,
                                             date=_doc_date(summary_path), title=title,
-                                            detect_choice=detect_choice, lookup_choice=lookup_choice,
-                                            dry_run=dry_run) or []
+                                            lookup_choice=lookup_choice, dry_run=dry_run) or []
     fixes = [f for f in found if f.get("target")]
     if fixes and not dry_run:
         def replace(body):

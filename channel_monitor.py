@@ -143,7 +143,7 @@ def process_video(v: dict, prompt: str, *, skip_claude: bool = False,
         raise RuntimeError(f"요약 실패: {summary_err}")
 
     # 캡처(동기) — 요약은 이미 저장됨. 실패해도 항목은 완료(요약이 본체), systemic 여부만 표시
-    kf_note, kf_systemic, kf_permanent = "", False, False
+    kf_note, kf_systemic, kf_permanent, kf_blocked = "", False, False, ""
     # 캡처 포함 여부: 영상 단위 지정 > 채널 설정 > 기본 포함(큐 밖 호출은 종전대로)
     if not db.capture_enabled_for(v):
         log("[kf] 캡처 제외 설정 — 건너뜀")
@@ -160,8 +160,10 @@ def process_video(v: dict, prompt: str, *, skip_claude: bool = False,
         if not kf.get("ok"):
             kf_note = str(kf.get("reason") or "실패")
             emsg = str(kf.get("error") or "")
-            # 비전 호출 실패 + 한도 신호일 때만 systemic (다운로드 403 등과 구분)
-            kf_systemic = kf_note == "vision_failed" and cm_health._is_systemic(emsg)
+            # 비전 호출 실패 + 장애 신호일 때만 systemic (다운로드 403 등과 구분). 한도·인증은 풀린 뒤 다시 한다.
+            if kf_note == "vision_failed":
+                kf_blocked = emsg if cm_health.is_blocked(emsg) else ""
+                kf_systemic = not kf_blocked and cm_health._is_systemic(emsg)
             # 멤버십 전용 전환·삭제·비공개는 다시 받아도 결과가 같다 → 재시도 대상에서 제외.
             # (수집 당시엔 공개였다가 나중에 멤버십으로 돌리는 채널이 있어 캡처만 실패한다)
             kf_permanent = bool(cm_detect._META_PERMANENT_RE.search(emsg))
@@ -173,7 +175,7 @@ def process_video(v: dict, prompt: str, *, skip_claude: bool = False,
         kf_note = "오류"
         log(f"[kf] 캡처 오류(요약은 유지): {e}")
     return {"txt_path": txt_path, "kf_note": kf_note, "kf_systemic": kf_systemic,
-            "kf_permanent": kf_permanent}
+            "kf_permanent": kf_permanent, "kf_blocked": kf_blocked}
 
 
 def process_capture_only(txt_path: str, url: str, *, capture_models=None) -> dict:
@@ -195,9 +197,28 @@ def drain() -> None:
     본편 처리 순서를 차지하지 않으면서도, 캡처 역시 유튜브에서 영상을 새로
     받는 작업이라 주기당 1건으로 제한된다. deferred는 due가 되면 poll 단계에서
     pending으로 복귀한다.
+
+    요약 모델이 모두 한도·인증으로 막혀 있으면(cm_health.hold) 풀릴 때까지 둘 다 쉰다. 캡처도 같은 모델을 쓴다.
     """
+    until = cm_health.held_until(db.get_monitor_summary_slots()["slots"])
+    if until:
+        log(f"[drain] 요약 모델 한도·인증 문제로 {until:%m-%d %H:%M}까지 쉼")
+        return
     _drain_main_one()
     _drain_kf_retry_one()
+
+
+def _hold(msg: str, slots) -> str:
+    """막힌 사실을 적고 한 번 알린다 → 풀리는 시각 글자. 쉬는 동안에는 drain이 돌지 않아 알림이 되풀이되지 않는다."""
+    until = f"{cm_health.hold(msg, slots):%m-%d %H:%M}"
+    cm_notify.notify(f"⛔ 요약 모델 한도·인증 문제 — {until}까지 자동 처리를 쉽니다\n{msg[:300]}")
+    return until
+
+
+def _hold_for_capture(msg: str, slots) -> None:
+    """캡처가 한도·인증으로 막혔을 때 큐도 쉰다. 이미지를 못 보는 Gemini 칸이 있으면 요약은 되므로 쉬지 않는다."""
+    if not any(str(s["model"]).startswith("gemini") for s in slots):
+        _hold(msg, slots)
 
 
 def _live_status(url: str) -> str:
@@ -254,6 +275,11 @@ def _drain_kf_retry_one() -> None:
         else:
             rz = str(kf.get("reason") or "실패")
             emsg = str(kf.get("error") or "")
+            # 한도·인증으로 막힌 것은 영상 탓이 아니다 — 한 번뿐인 재시도를 태우지 않고 풀린 뒤로 미룬다
+            if rz == "vision_failed" and cm_health.is_blocked(emsg) and _age_hours(v.get("added_at")) < _KF_POST_LIVE_MAX_H:
+                _hold_for_capture(emsg, db.get_monitor_summary_slots()["slots"])
+                db.queue_defer_kf_retry(v["id"], cm_health.hold_seconds(emsg), "캡처 모델 한도·인증 — 풀린 뒤 재시도")
+                return
             # 재시도 사이에 멤버십 전용으로 바뀌었을 수 있다 — 사유를 구분해 알린다
             if cm_detect._META_PERMANENT_RE.search(emsg):
                 db.queue_set_status(v["id"], "done", reason="캡처 불가(멤버십/비공개 전환)")
@@ -280,7 +306,7 @@ def _drain_main_one() -> None:
     summary_round = db.reserve_monitor_summary_slots()
     slots = summary_round["slots"]
     primary = slots[0]["model"]
-    # 게이트는 계열 단위(Claude 인증·CLI 존재)라, 슬롯 계열 순서로 물어 처음 쓸 수 있는
+    # 게이트는 계열 단위(CLI·API 키 존재)라, 슬롯 계열 순서로 물어 처음 쓸 수 있는
     # 계열을 받고 그 계열의 첫 슬롯부터 넘긴다(앞의 쓸 수 없는 슬롯은 건너뛴다).
     families = []
     for slot in slots:
@@ -307,6 +333,8 @@ def _drain_main_one() -> None:
             summary_slots=active_slots,
         )
         kf_note = res.get("kf_note")
+        if res.get("kf_blocked"):
+            _hold_for_capture(res["kf_blocked"], slots)
         # 큐에서 증류를 지정했으면(NULL 아님) 완성된 이력에 영상 단위 오버라이드로 이관.
         # 캡처 재시도로 빠져도 전사·요약은 끝난 상태라 여기서 한 번에 처리한다.
         if v.get("distill") is not None and res.get("txt_path"):
@@ -332,6 +360,12 @@ def _drain_main_one() -> None:
                 log(f"[drain] 자동 요약 완료{'(캡처 제외)' if res.get('kf_skipped') else ''}: {title}")
     except cm_health.ClaudeUnavailable as e:
         # 지정된 요약 모델이 모두 실패한 경우(폴백까지 소진)
+        if cm_health.is_blocked(str(e)):
+            # 한도·인증은 어떤 영상도 못 하는 상태 — 시도 횟수를 태우지 않고 풀릴 때까지 큐를 쉰다. 전에는 20분마다
+            # 다시 해 5번이면(100분) 포기로 끝나, 5시간 한도 하나에 영상을 잃을 수 있었다.
+            db.queue_unclaim(v["id"])
+            log(f"[drain] 한도·인증으로 막힘 → {_hold(str(e), slots)}까지 쉼: {title}")
+            return
         db.queue_defer(
             v["id"], "요약 경로 재시도 대기", error_kind="llm_unavailable",
             retry_after_seconds=cm_base._retry_delay(v.get("attempt_count")),

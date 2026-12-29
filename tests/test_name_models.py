@@ -120,9 +120,17 @@ class _FakeResolver:
     def __init__(self):
         self.calls = []
 
-    def process_docs(self, service, docs, **kw):
-        self.calls.append(kw)
+    def detect_transcribed(self, service, text, *, title, choice):
+        self.calls.append({"detect_choice": choice})
+        return [{"name": "제이컵 컥슨"}], [{"name": "NSK", "context": "c"}]
+
+    def process_docs(self, service, docs, *, found, **kw):
+        self.calls[-1].update(kw, people=found["x_summary"])
         return {}
+
+    def resolve_companies(self, service, doc_id, suspects, **kw):
+        self.calls[-1]["suspects"] = suspects
+        return []
 
     def replace_names(self, text, mapping):
         return text, 0
@@ -145,6 +153,7 @@ def test_name_fix_passes_saved_choices(monkeypatch, tmp_path):
         _reset_names()
         name_fix.process(path, dry_run=True)
         assert fake.calls[-1]["detect_choice"] is None and fake.calls[-1]["lookup_choice"] is None
+        assert fake.calls[-1]["people"] == [{"name": "제이컵 컥슨"}] and fake.calls[-1]["suspects"][0]["name"] == "NSK"
         db.set_name_model("detect", "gpt-6-sol", "low")
         db.set_name_model("lookup", "claude-opus-5-5", "high")
         name_fix.process(path, dry_run=True)                 # 재시작 없이 다음 실행에 반영

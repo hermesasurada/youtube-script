@@ -1643,8 +1643,6 @@ def test_capture_order_starts_with_the_model_that_summarized(monkeypatch, tmp_pa
     # 2026-11-09: 비전 티어 Opus → Sonnet(기본) — 요약이 Opus여도 캡처는 Sonnet
     monkeypatch.setattr(kf_base, "VISION_OPUS_TO", "claude-sonnet-5-5")
     assert yt_models._capture_order(str(summary)) == ["claude-sonnet-5-5", "gpt-6-sol", "grok-4.7"]
-    assert kf_vision._vision_claude_env()["DISABLE_PROMPT_CACHING"] == "1"
-    assert kf_vision._vision_claude_env()["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1"
     # 이미지 입력이 안 되는 모델은 뺀다
     monkeypatch.setattr(llm_gateway.llm_catalog, "valid",
                         lambda m, **kw: m != "grok-4.7")
@@ -1908,7 +1906,7 @@ def test_ordered_summary_uses_requested_fallback_order(monkeypatch):
 
 def test_keyframe_gpt_can_be_first_vision_model(monkeypatch):
     result = llm_gateway.ProcessResult(
-        0, '[{"name":"a.jpg","keep":true,"section":0,"type":"chart","caption":"차트"}]', ""
+        0, '{"keep":[{"n":1,"section":0,"scores":[5,4,5],"caption":"차트"}],"drop":[]}', ""
     )
     seen = {}
     def run_gpt(prompt, **kwargs):
@@ -1928,7 +1926,7 @@ def test_keyframe_gpt_can_be_first_vision_model(monkeypatch):
     assert verdict["a.jpg"]["keep"] is True
     assert seen["images"] == ["/tmp/a.jpg"]
     assert "화면의 매출 그래프" in seen["prompt"]
-    assert "화자 얼굴뿐이면 반드시 keep=false" in seen["prompt"]
+    assert "화자 얼굴뿐이면 반드시 drop" in seen["prompt"]
 
 
 def _make_job(job_id, meta=None):
@@ -2625,13 +2623,15 @@ def test_title_translation_falls_back_to_summary_slots_after_luna(monkeypatch):
     assert tried[0] == "gpt-6-luna" and len(tried) >= 2
 
 
-def test_keyframe_vision_calls_log_rows(llm_db, monkeypatch):
-    verdict_json = '[{"name":"a.jpg","keep":true,"section":0,"type":"chart","caption":"차트"}]'
+def test_keyframe_vision_calls_log_rows(llm_db, monkeypatch, tmp_path):
+    verdict_json = '{"keep":[{"n":1,"section":0,"scores":[5,4,5],"caption":"차트"}],"drop":[]}'
+    (tmp_path / "a.jpg").write_bytes(b"JPG")
+    frames = [(1.0, str(tmp_path / "a.jpg"))]
     monkeypatch.setattr(llm_gateway, "run_command",
                         lambda args, **kw: llm_gateway.ProcessResult(
                             0, json.dumps(dict(_CLAUDE_ENV, result=verdict_json)), ""))
     verdict = kf_vision.classify_and_assign(
-        [(1.0, "/tmp/a.jpg")], [{"idx": 0, "text": "주제"}], model_order=["opus"], title="영상 E")
+        frames, [{"idx": 0, "text": "주제"}], model_order=["opus"], title="영상 E")
     assert verdict["a.jpg"]["keep"] is True
     # grok 비전(봉투) + codex 비전(events)
     monkeypatch.setattr(llm_gateway, "resolve_grok_bin", lambda: "/bin/echo")
@@ -2639,12 +2639,12 @@ def test_keyframe_vision_calls_log_rows(llm_db, monkeypatch):
                         lambda args, **kw: llm_gateway.ProcessResult(
                             0, json.dumps(dict(_GROK_ENV, text=verdict_json)), ""))
     assert kf_vision.classify_and_assign(
-        [(1.0, "/tmp/a.jpg")], [{"idx": 0, "text": "주제"}], model_order=["grok"], title="영상 E")
+        frames, [{"idx": 0, "text": "주제"}], model_order=["grok"], title="영상 E")
     monkeypatch.setattr(llm_gateway, "run_codex_prompt",
                         lambda prompt, **kw: llm_gateway.ProcessResult(
                             0, verdict_json, "", events=_CODEX_EVENTS))
     assert kf_vision.classify_and_assign(
-        [(1.0, "/tmp/a.jpg")], [{"idx": 0, "text": "주제"}], model_order=["gpt"], title="영상 E")
+        frames, [{"idx": 0, "text": "주제"}], model_order=["gpt"], title="영상 E")
     rows = _llm_rows(llm_db)
     assert [(r["provider"], r["purpose"], r["title"], r["status"]) for r in rows] == [
         ("claude", "vision", "영상 E", "ok"), ("grok", "vision", "영상 E", "ok"),

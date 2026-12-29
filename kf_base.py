@@ -35,6 +35,7 @@ GROK_VISION_FALLBACK = os.environ.get("GROK_VISION_FALLBACK", "1") != "0"
 GROK_VISION_MODEL    = os.environ.get("GROK_VISION_MODEL", os.environ.get("GROK_MODEL", ""))
 VIDEO_MAXH      = int(os.environ.get("VIDEO_MAXH", "1080"))   # 다운로드 최대 높이(해상도)
 FRAME_WIDTH     = int(os.environ.get("FRAME_WIDTH", "1708"))  # 프레임 가로폭(이전 854의 2배)
+VISION_MAX_SIDE = int(os.environ.get("VISION_MAX_SIDE", "960"))  # 비전에 보내는 이미지의 긴 변 상한(저장본은 FRAME_WIDTH 그대로)
 # subprocess 타임아웃(초) — 멈춘 ffmpeg/ffprobe/claude가 키프레임 세마포어를 영구 점유하는 것 방지
 PROBE_TIMEOUT   = int(os.environ.get("PROBE_TIMEOUT", "30"))
 FFMPEG_TIMEOUT  = int(os.environ.get("FFMPEG_TIMEOUT", "600"))

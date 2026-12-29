@@ -14,6 +14,8 @@ os.environ.setdefault("TERM_GLOSSARY_WM_TERMS", "/nonexistent/yt-tests/wm_terms.
 import os
 import sys
 import tempfile
+# 운영 감시기의 한도 보류 기록(cm_health.hold)을 읽거나 쓰지 않게
+os.environ.setdefault("MONITOR_HOLD", os.path.join(tempfile.mkdtemp(prefix="yts_hold_"), "hold.json"))
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("DB_PATH", os.path.join(tempfile.mkdtemp(prefix="yts_test_"), "test.db"))

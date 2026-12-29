@@ -266,3 +266,65 @@ def test_gap_filling_never_drops_transcript_targets():
     targets = [(float(t), f"target_{t:03d}.jpg") for t in range(0, 20, 2)]
     out = kf_frames._fill_time_gaps(targets + [(200.0, "iv_9.jpg")], [(100.0, "iv_5.jpg")], 40)
     assert [x for x in out if "target_" in x[1]] == targets
+
+
+# ── 비전 응답 해석(2026-12-29) ─────────────────────────────────────────
+def _answer(monkeypatch, *answers):
+    """비전 모델이 answers를 차례로 답하게 한다 → 호출마다 받은 이미지 목록."""
+    import llm_gateway
+    left, seen = list(answers), []
+
+    def run(prompt, **kw):
+        seen.append(kw["images"])
+        return llm_gateway.ProcessResult(0, left.pop(0), "")
+    monkeypatch.setattr(llm_gateway, "run_codex_prompt", run)
+    return seen
+
+
+def _classify(n=3):
+    frames = [(float(i), f"/tmp/f{i}.jpg") for i in range(1, n + 1)]
+    return kf_vision.classify_and_assign(frames, [{"idx": 0, "text": "주제"}], model_order=["gpt"])
+
+
+def test_vision_answer_maps_numbers_back_to_files(monkeypatch):
+    _answer(monkeypatch, '```json\n{"keep":[{"n":2,"section":0,"scores":[5,4,3],"caption":"차트"}],"drop":[1,3]}\n```')
+    res = _classify()
+    assert [n for n, v in res.items() if v["keep"]] == ["f2.jpg"] and len(res) == 3
+    assert res["f2.jpg"]["scores"] == [5, 4, 3]
+
+
+def test_vision_asks_again_only_for_missing_frames(monkeypatch):
+    """12-23 영상: 40장 중 7장만 답했는데 나머지를 '자료 아님'으로 세어 캡처 0장으로 끝났다."""
+    seen = _answer(monkeypatch, '{"keep":[],"drop":[2]}',
+                   '{"keep":[{"n":2,"section":0,"scores":[5,5,5],"caption":"표"}],"drop":[1]}')
+    res = _classify()
+    assert seen[1] == ["/tmp/f1.jpg", "/tmp/f3.jpg"]
+    assert [n for n, v in res.items() if v["keep"]] == ["f3.jpg"] and len(res) == 3
+
+
+@pytest.mark.parametrize("answers", [
+    ('{"keep":[],"drop":[1]}', '{"keep":[],"drop":[1]}'),        # 다시 물어도 빠짐
+    ('{"keep":[],"drop":[0,1,2]}',),                             # 0부터 셈
+    ('{"keep":[{"n":1}],"drop":[1,2,3]}',),                      # 양쪽에 있음
+    ('{"keep":[],"drop":[]}',),
+    ('[{"name":"f1.jpg","keep":true}]',),                        # 옛 형식
+])
+def test_vision_incomplete_or_shifted_answer_is_a_failure(monkeypatch, answers):
+    _answer(monkeypatch, *answers)
+    assert _classify() is None and kf_vision._LAST_VISION_ERR
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg 없음")
+def test_portrait_frames_are_shrunk_for_vision_only(tmp_path, monkeypatch):
+    src = tmp_path / "p.jpg"
+    subprocess.run([kf_base.FFMPEG, "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=300x600", "-frames:v", "1", str(src)],
+                   check=True)
+    out = tmp_path / "o"
+    out.mkdir()
+    monkeypatch.setattr(kf_base, "VISION_MAX_SIDE", 600)
+    assert kf_frames.fit_for_vision([str(src)], str(out)) == [str(src)]
+    monkeypatch.setattr(kf_base, "VISION_MAX_SIDE", 200)
+    small = kf_frames.fit_for_vision([str(src)], str(out))[0]
+    size = subprocess.run([kf_base.FFPROBE, "-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0", small],
+                          capture_output=True, text=True).stdout.strip()
+    assert size == "100,200" and src.exists()

@@ -35,6 +35,7 @@ def _retry_delay(attempt: int) -> int:
     return RETRY_BASE_SEC
 LOCK_PATH  = os.environ.get("MONITOR_LOCK", os.path.expanduser("~/.hermes/youtube-monitor.lock"))
 OUTBOX     = os.environ.get("MONITOR_OUTBOX", os.path.expanduser("~/.hermes/youtube-monitor.outbox"))
+HOLD_PATH  = os.environ.get("MONITOR_HOLD", os.path.expanduser("~/.hermes/youtube-monitor.hold.json"))
 ENV_PATH   = os.path.expanduser("~/.hermes/youtube-monitor.env")
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko)"
 
