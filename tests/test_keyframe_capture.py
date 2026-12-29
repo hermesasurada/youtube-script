@@ -302,6 +302,45 @@ def test_vision_asks_again_only_for_missing_frames(monkeypatch):
     assert [n for n, v in res.items() if v["keep"]] == ["f3.jpg"] and len(res) == 3
 
 
+def _claude_answers(monkeypatch, answer):
+    """비전 Claude가 answer(이미지 목록)로 답하게 한다 → 호출마다 보낸 이미지 수."""
+    sent = []
+
+    def run(family, prompt, *, images, finish, **kw):
+        import contextlib
+        sent.append(len(images))
+        with contextlib.nullcontext(None) as call:
+            return finish(call, answer(images)), ""
+    monkeypatch.setattr(kf_vision.llm_runners, "run_vision", run)
+    monkeypatch.setattr(kf_vision.llm_gateway, "llm_fill", lambda *a, **k: None)
+    monkeypatch.setattr(kf_vision.time, "sleep", lambda s: None)
+    frames = [(float(i), f"/tmp/f{i}.jpg") for i in range(1, 41)]
+    assert kf_vision.classify_and_assign(frames, [{"idx": 0, "text": "주제"}], model_order=["claude-sonnet-5-6"]) is None
+    return sent
+
+
+def test_claude_does_not_resend_images_when_repeating_cannot_help(monkeypatch):
+    """3회 재시도가 그대로 돌아, 누락이면 40·39장을 세 번씩(237장), 한도면 40장을 세 번 보냈다."""
+    from llm_gateway import ProcessResult
+    assert _claude_answers(monkeypatch, lambda images: ProcessResult(0, '{"keep":[],"drop":[1]}', "")) == [40, 39]
+    limit = "You've hit your 5-hour limit · resets 9:40pm (Asia/Seoul)"
+    assert _claude_answers(monkeypatch, lambda images: ProcessResult(1, limit, "")) == [40]
+    assert _claude_answers(monkeypatch, lambda images: ProcessResult(1, "", "overloaded")) == [40, 40, 40]   # 일시 장애는 그대로
+
+
+def test_gpt_limit_message_keeps_its_reset_time(monkeypatch):
+    """12-23 실제 문구(169자)를 160자로 잘라 끝의 해제 시각을 잃고 기본 1시간만 쉬었다."""
+    import cm_health
+    from datetime import datetime
+    from llm_gateway import ProcessResult
+    msg = ("You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit "
+           "https://chatgpt.com/settings/usage to purchase more credits or try again at 5:46 PM.")
+    monkeypatch.setattr("llm_gateway.run_codex_prompt", lambda p, **kw: ProcessResult(1, "", msg))
+    assert _classify() is None
+    wait = cm_health.hold_seconds(kf_vision._LAST_VISION_ERR, datetime(2026, 12, 23, 15, 16))
+    assert wait == (2 * 60 + 32) * 60
+
+
 @pytest.mark.parametrize("answers", [
     ('{"keep":[],"drop":[1]}', '{"keep":[],"drop":[1]}'),        # 다시 물어도 빠짐
     ('{"keep":[],"drop":[0,1,2]}',),                             # 0부터 셈

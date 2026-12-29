@@ -1703,6 +1703,7 @@ def test_keyframe_retry_success_does_not_reference_missing_exception(monkeypatch
     monkeypatch.setattr(channel_monitor.db, "queue_set_status", lambda *args, **kwargs: None)
     monkeypatch.setattr(channel_monitor.db, "channel_name_by_cid", lambda cid: "")
     monkeypatch.setattr(cm_health, "summarizer_gate", lambda: (True, "claude", ""))
+    monkeypatch.setattr(channel_monitor, "_live_status", lambda url: "")      # 유튜브를 실제로 조회하지 않게
     monkeypatch.setattr(channel_monitor, "process_capture_only", lambda path, url, **kwargs: {"ok": True, "n_frames": 2})
     notices = []
     monkeypatch.setattr(cm_notify, "notify", notices.append)

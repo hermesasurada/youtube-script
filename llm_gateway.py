@@ -396,6 +396,23 @@ MIN_SUMMARY_SLOTS = 1
 MAX_SUMMARY_SLOTS = 5
 
 
+# 사용량 한도·인증 — 풀릴 때까지 어떤 영상도 요약할 수 없다. 영상 하나에만 해당할 수 있는 'API Error: 400' 같은 것은
+# 넣지 않는다(그 영상 때문에 큐 전체가 멈춘다).
+BLOCKED_RE = re.compile(
+    r"hit your [^.]{0,30}limit|usage limit|session limit|credit balance|quota"
+    r"|authenticat|unauthor|oauth|invalid api key|/login|\b401\b"
+    r"|사용 한도|세션 한도|한도 초과|인증",
+    re.I,
+)
+# 실패 문구는 이 길이까지 남긴다. 160자로 자르던 때는 169자짜리 GPT 한도 문구에서 끝의 해제 시각이 잘렸다(2026-12-29).
+ERROR_CHARS = 500
+
+
+def is_blocked(msg: str) -> bool:
+    """'A 실패 / B 실패'로 이어진 사유가 **모두** 한도·인증인가 — 하나라도 일시 장애면 평소처럼 곧 다시 해 본다."""
+    return all(BLOCKED_RE.search(part) for part in (msg or "").split(" / "))
+
+
 def model_family(model: str) -> str:
     """구체 모델 → 계열 키(opus/gpt/grok/gemini). 옛 저장값의 계열 키도 그대로 받는다."""
     registered = llm_catalog.resolve(model)

@@ -162,7 +162,7 @@ def process_video(v: dict, prompt: str, *, skip_claude: bool = False,
             emsg = str(kf.get("error") or "")
             # 비전 호출 실패 + 장애 신호일 때만 systemic (다운로드 403 등과 구분). 한도·인증은 풀린 뒤 다시 한다.
             if kf_note == "vision_failed":
-                kf_blocked = emsg if cm_health.is_blocked(emsg) else ""
+                kf_blocked = emsg if llm_gateway.is_blocked(emsg) else ""
                 kf_systemic = not kf_blocked and cm_health._is_systemic(emsg)
             # 멤버십 전용 전환·삭제·비공개는 다시 받아도 결과가 같다 → 재시도 대상에서 제외.
             # (수집 당시엔 공개였다가 나중에 멤버십으로 돌리는 채널이 있어 캡처만 실패한다)
@@ -205,7 +205,8 @@ def drain() -> None:
         log(f"[drain] 요약 모델 한도·인증 문제로 {until:%m-%d %H:%M}까지 쉼")
         return
     _drain_main_one()
-    _drain_kf_retry_one()
+    if not cm_health.held_until(db.get_monitor_summary_slots()["slots"]):    # 본편이 방금 한도에 걸렸으면 캡처도 쉰다
+        _drain_kf_retry_one()
 
 
 def _hold(msg: str, slots) -> str:
@@ -276,7 +277,7 @@ def _drain_kf_retry_one() -> None:
             rz = str(kf.get("reason") or "실패")
             emsg = str(kf.get("error") or "")
             # 한도·인증으로 막힌 것은 영상 탓이 아니다 — 한 번뿐인 재시도를 태우지 않고 풀린 뒤로 미룬다
-            if rz == "vision_failed" and cm_health.is_blocked(emsg) and _age_hours(v.get("added_at")) < _KF_POST_LIVE_MAX_H:
+            if rz == "vision_failed" and llm_gateway.is_blocked(emsg) and _age_hours(v.get("added_at")) < _KF_POST_LIVE_MAX_H:
                 _hold_for_capture(emsg, db.get_monitor_summary_slots()["slots"])
                 db.queue_defer_kf_retry(v["id"], cm_health.hold_seconds(emsg), "캡처 모델 한도·인증 — 풀린 뒤 재시도")
                 return
@@ -360,7 +361,7 @@ def _drain_main_one() -> None:
                 log(f"[drain] 자동 요약 완료{'(캡처 제외)' if res.get('kf_skipped') else ''}: {title}")
     except cm_health.ClaudeUnavailable as e:
         # 지정된 요약 모델이 모두 실패한 경우(폴백까지 소진)
-        if cm_health.is_blocked(str(e)):
+        if llm_gateway.is_blocked(str(e)):
             # 한도·인증은 어떤 영상도 못 하는 상태 — 시도 횟수를 태우지 않고 풀릴 때까지 큐를 쉰다. 전에는 20분마다
             # 다시 해 5번이면(100분) 포기로 끝나, 5시간 한도 하나에 영상을 잃을 수 있었다.
             db.queue_unclaim(v["id"])

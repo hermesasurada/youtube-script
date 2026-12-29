@@ -24,6 +24,7 @@ def _claude_bin() -> str:
     return llm_gateway.resolve_claude_bin()
 
 
+_MISSING = "판정 누락"
 _LAST_VISION_ERR = ""   # 마지막 비전 호출 실패 사유(usage limit/장애 분류에 노출)
 
 
@@ -77,7 +78,7 @@ def _parse(r, count: int) -> tuple[dict | None, str]:
     out = (r.stdout or "").strip()
     err = (r.stderr or "").strip()
     if r.returncode != 0:
-        return None, f"rc={r.returncode} {(err or out)[:160]}"
+        return None, f"rc={r.returncode} {(err or out)[:llm_gateway.ERROR_CHARS]}"
     m = re.search(r"\{.*\}", out, re.S)
     if not m:
         return None, f"비JSON응답: {(out or err)[:160]}"
@@ -115,7 +116,7 @@ def classify_and_assign(frames: list[tuple[float, str]], headings: list[dict],
         res = {os.path.basename(batch[n - 1][1]): v for n, v in verdicts.items()}
         left = [i for i in range(len(batch)) if i + 1 not in verdicts]
         if left and again:
-            return None, f"판정 누락 {len(left)}장"
+            return None, f"{_MISSING} {len(left)}장"
         if left:
             log(f"    판정 누락 {len(left)}/{len(batch)}장 — 빠진 것만 다시 묻는다")
             more, err = _judge(family, model, [batch[i] for i in left], [images[i] for i in left], again=True)
@@ -169,6 +170,9 @@ def classify_and_assign(frames: list[tuple[float, str]], headings: list[dict],
                 break
             label = f"{key} {attempt + 1}/{attempts}"
             log(f"  비전 응답 실패({label}): {err}")
+            # 한도·인증은 곧바로 다시 해도 같고, 누락은 이미 한 번 다시 물었다 — 이미지를 또 보내지 않고 다음 모델로
+            if llm_gateway.is_blocked(err) or err.startswith(_MISSING):
+                break
             if attempt < attempts - 1:
                 time.sleep(3 * (attempt + 1))
         if data is not None:

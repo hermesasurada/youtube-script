@@ -17,15 +17,8 @@ class ClaudeUnavailable(Exception):
     """지정한 요약 모델이 모두 실패 — 영상 탓이 아니라 나중에 다시 하면 되는 실패."""
 
 
-# 사용량 한도·인증 — 풀릴 때까지 어떤 영상도 요약할 수 없다. 영상 하나에만 해당할 수 있는 'API Error: 400' 같은 것은
-# 넣지 않는다(그 영상 때문에 큐 전체가 멈춘다).
-_BLOCKED = re.compile(
-    r"hit your [^.]{0,30}limit|usage limit|session limit|credit balance|quota"
-    r"|authenticat|unauthor|oauth|invalid api key|/login|\b401\b"
-    r"|사용 한도|세션 한도|한도 초과|인증",
-    re.I,
-)
-# 위에 더해, 기다리면 나아질 서버 장애. 403/500/503은 yt-dlp·ffmpeg의 HTTP 오류(봇차단 등)와 겹쳐 오판하므로 뺀다.
+# 한도·인증(llm_gateway.is_blocked)에 더해, 기다리면 나아질 서버 장애.
+# 403/500/503은 yt-dlp·ffmpeg의 HTTP 오류(봇차단 등)와 겹쳐 오판하므로 뺀다.
 _SYSTEMIC = re.compile(
     r"rate.?limit|too many requests|\b429\b|\b529\b|exceeded|overloaded|api error", re.I)
 
@@ -36,13 +29,8 @@ _RESET_RE = re.compile(
     r"(?:\d{4},?\s+)?(?:at\s+)?)?(?P<h>\d{1,2})(?::(?P<m>\d{2}))?\s*(?P<ap>[ap])m", re.I)
 
 
-def is_blocked(msg: str) -> bool:
-    """'A 실패 / B 실패'로 이어진 사유가 **모두** 한도·인증인가 — 하나라도 일시 장애면 평소처럼 곧 다시 해 본다."""
-    return all(_BLOCKED.search(part) for part in (msg or "").split(" / "))
-
-
 def _is_systemic(msg: str) -> bool:
-    return bool(_BLOCKED.search(msg or "") or _SYSTEMIC.search(msg or ""))
+    return bool(llm_gateway.BLOCKED_RE.search(msg or "") or _SYSTEMIC.search(msg or ""))
 
 
 def _reset_time(match: re.Match, now: datetime) -> datetime | None:

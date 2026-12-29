@@ -51,7 +51,7 @@ def _run_claude_json(prompt, *, model, effort, purpose, title, timeout, claude_b
         stdout, usage = llm_gateway.unwrap_claude_json(r.stdout or "")
         llm_gateway.llm_fill(call, usage=usage)
         if r.returncode != 0:
-            err = (r.stderr or stdout or f"rc={r.returncode}")[:200]
+            err = (r.stderr or stdout or f"rc={r.returncode}")[:llm_gateway.ERROR_CHARS]
             llm_gateway.llm_fill(call, fail=err, status="timeout" if r.timed_out else "error")
             return "", err
         return _finish_text(call, "claude", stdout, postprocess)
@@ -70,7 +70,7 @@ def _run_codex(prompt, *, model, effort, purpose, title, timeout, postprocess):
             llm_gateway.llm_fill(call, fail=f"타임아웃({timeout}s)", status="timeout")
             return "", f"gpt 타임아웃({timeout}s)"
         if r.returncode != 0:
-            err = (r.stderr or r.stdout or f"gpt rc={r.returncode}").strip()[:200]
+            err = (r.stderr or r.stdout or f"gpt rc={r.returncode}").strip()[:llm_gateway.ERROR_CHARS]
             llm_gateway.llm_fill(call, fail=err)
             return "", err
         return _finish_text(call, "gpt", r.stdout or "", postprocess)
@@ -107,7 +107,7 @@ def _run_grok(prompt, *, model, effort, purpose, title, timeout, grok_bin, postp
             llm_gateway.llm_fill(call, fail=f"타임아웃({timeout}s)", status="timeout")
             return "", f"grok 타임아웃({timeout}s)"
         if r.returncode != 0:
-            err = (r.stderr or f"grok rc={r.returncode}").strip()[:200]
+            err = (r.stderr or f"grok rc={r.returncode}").strip()[:llm_gateway.ERROR_CHARS]
             llm_gateway.llm_fill(call, fail=err)
             return "", err
         return _finish_text(call, "grok", stdout, postprocess)
@@ -295,12 +295,12 @@ def stream_claude(prompt: str, *, claude_bin: str, model: str, effort: str = "de
     try:
         for pe in llm_gateway.stream_command(command, input_text=prompt, timeout=timeout):
             if pe.kind == "timeout":
-                detail = pe.stderr.strip()[:200]
+                detail = pe.stderr.strip()[:llm_gateway.ERROR_CHARS]
                 out.error = f"Claude 타임아웃({timeout}s)" + (f": {detail}" if detail else "")
                 continue
             if pe.kind == "complete":
                 if pe.returncode != 0 and not out.error:
-                    out.error = pe.stderr.strip()[:200] or f"Claude rc={pe.returncode}"
+                    out.error = pe.stderr.strip()[:llm_gateway.ERROR_CHARS] or f"Claude rc={pe.returncode}"
                 continue
             if pe.kind != "stdout":
                 continue

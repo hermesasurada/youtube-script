@@ -34,9 +34,9 @@ def test_hold_lasts_until_the_reset_time(msg, now, hours):
 
 
 def test_blocked_needs_every_model_to_be_blocked():
-    assert cm_health.is_blocked(CLAUDE) and cm_health.is_blocked(CLAUDE + " / GPT-6.2 Sol: " + GPT)
-    assert not cm_health.is_blocked(CLAUDE + " / GPT-6.2 Sol: gpt 타임아웃(600s)")
-    assert not cm_health.is_blocked("모든 요약 모델 실패: Claude Opus 5.6: API Error: 400 prompt is too long")
+    assert llm_gateway.is_blocked(CLAUDE) and llm_gateway.is_blocked(CLAUDE + " / GPT-6.2 Sol: " + GPT)
+    assert not llm_gateway.is_blocked(CLAUDE + " / GPT-6.2 Sol: gpt 타임아웃(600s)")
+    assert not llm_gateway.is_blocked("모든 요약 모델 실패: Claude Opus 5.6: API Error: 400 prompt is too long")
 
 
 def test_gate_picks_only_registered_families_without_calling_a_model(monkeypatch):
@@ -81,6 +81,19 @@ def test_usage_limit_rests_the_queue_without_spending_attempts(monkeypatch):
     assert calls.count("claim") == 2
 
 
+@pytest.mark.parametrize("where", ["summary", "capture"])
+def test_capture_retry_waits_when_the_same_cycle_hits_the_limit(monkeypatch, where):
+    """본편이 한도에 걸린 바로 그 주기에 캡처 재시도가 돌면 또 막히고, 쉬는 시각을 덮어쓰고, 알림이 두 번 갔다."""
+    if where == "summary":
+        _, notices = _queue(monkeypatch, cm_health.ClaudeUnavailable("요약: " + CLAUDE))
+    else:
+        _, notices = _queue(monkeypatch, result={"txt_path": "/tmp/x.md", "kf_note": "vision_failed", "kf_systemic": False,
+                                                 "kf_permanent": False, "kf_blocked": CLAUDE})
+    monkeypatch.setattr(channel_monitor.db, "queue_claim_kf_retry", lambda: pytest.fail("쉬는 중에는 캡처도 꺼내지 않는다"))
+    channel_monitor.drain()
+    assert len(notices) == 1 and cm_health.held_until(OPUS)
+
+
 def test_temporary_failure_still_uses_the_retry_budget(monkeypatch):
     calls, _ = _queue(monkeypatch, cm_health.ClaudeUnavailable("요약: 모든 요약 모델 실패: Claude: overloaded"))
     channel_monitor.drain()
@@ -110,6 +123,7 @@ def test_capture_retry_blocked_by_limit_keeps_its_only_retry(monkeypatch):
     monkeypatch.setattr(channel_monitor.db, "queue_claim_one", lambda: None)
     monkeypatch.setattr(channel_monitor.db, "queue_claim_kf_retry", lambda: dict(v))
     monkeypatch.setattr(channel_monitor.db, "queue_defer_kf_retry", lambda i, sec, reason: calls.append(sec))
+    monkeypatch.setattr(channel_monitor, "_live_status", lambda url: "")      # 유튜브를 실제로 조회하지 않게
     monkeypatch.setattr(channel_monitor, "process_capture_only",
                         lambda *a, **k: {"ok": False, "reason": "vision_failed", "error": CLAUDE})
     channel_monitor.drain()
