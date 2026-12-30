@@ -129,6 +129,9 @@ def test_summary_popup_sticky_sections_are_wired_for_desktop_and_mobile():
     mobile_html = _read_src(project, "templates/mobile.html")
     assert "function setupStickySummarySections(rootEl)" in common_js
     assert ".sum-topic-section>h3{position:sticky" in common_js
+    # 소제목이 flex면 제목 속 인명 표기가 칸으로 갈라진다(2026-12-31, 'Anthropic의 역전, 젠슨 황  의 11일 퇴진')
+    ribbon = re.search(r"\.sum-md h3,\.md-body h3,\.markdown h3\{([^}]*)\}", common_js).group(1)
+    assert "flex" not in ribbon
     # 일반·몰입형·구간 편집 후 재렌더 — 본문을 다시 그리는 모든 경로에서 부른다
     assert desktop_js.count("YS.setupStickySummarySections") == 3
     # 모바일은 최초 렌더 + 구간 편집 후 재렌더

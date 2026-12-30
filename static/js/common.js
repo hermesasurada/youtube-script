@@ -3023,16 +3023,17 @@ a.ys-chip-link:hover{filter:brightness(1.12);text-decoration:none;}
 }
 /* 소제목 우측 시각 pill은 표시하지 않는다(2026-09-03 사용자 지시). 요소는 남긴다 —
    목차(_tocLabel)와 시각 이동이 이 값을 읽는다. */
-.kf-time{display:none;margin-left:auto;flex-shrink:0;color:var(--muted,#999);font-weight:600;font-size:.7em;letter-spacing:.02em;font-family:ui-monospace,monospace;background:var(--surface,#fff);border:1px solid var(--border,#e5e5e5);padding:.14em .55em;border-radius: 2px;}
-/* 요약 소제목(h3) 리본: 좌측 강조 바 + 틴트, 시각 pill은 우측 정렬 */
-.sum-md h3,.md-body h3,.markdown h3{display:flex;align-items:center;gap:.5em;background:linear-gradient(90deg,var(--highlight-soft,rgba(99,102,241,.1)),transparent 88%);border-left:3px solid var(--highlight,var(--accent,#6366f1));padding:.5rem .8rem;border-radius: 2px;margin:1.7rem 0 .75rem;}
+.kf-time{display:none;}
+/* 요약 소제목(h3) 리본: 좌측 강조 바 + 틴트. flex로 두지 않는다 — 제목 안의 인명·굵게·코드가 각각 칸이 되어
+   문장이 벌어지고 칸마다 따로 줄바꿈된다(2026-12-31). */
+.sum-md h3,.md-body h3,.markdown h3{display:block;background:linear-gradient(90deg,var(--highlight-soft,rgba(99,102,241,.1)),transparent 88%);border-left:3px solid var(--highlight,var(--accent,#6366f1));padding:.5rem .8rem;border-radius: 2px;margin:1.7rem 0 .75rem;}
 /* 뷰어에서 JS가 h3별로 만든 경계 안에서만 소제목을 고정한다. */
 .sum-topic-section{display:flow-root;min-width:0;}
 .sum-topic-section>h3{position:sticky;top:calc(var(--sum-topic-sticky-top,0px) + 8px);z-index:5;background:linear-gradient(90deg,var(--highlight-soft,rgba(99,102,241,.1)),transparent 88%),var(--sum-topic-sticky-bg,var(--surface,#fff));box-shadow:0 -8px 0 var(--sum-topic-sticky-bg,var(--surface,#fff)),0 8px 10px -12px rgba(0,0,0,.45);transition:opacity .15s ease;}
 .sum-topic-section>h3.sum-topic-leaving{opacity:0;pointer-events:none;}
 /* 구간 수정 버튼 — 메모 상자 안에서는 .summary-memo button 모양(메모 버튼과 나란히)을 따르고 글자만 흐리게. */
 .sec-edit-btn{flex:none;cursor:pointer;color:var(--muted,#8a8f95) !important;}
-h3 > .sec-edit-btn{margin-left:auto;padding:0 .42em;border:0;border-radius:5px;background:none;font-size:.8em;line-height:1.6;opacity:.55;}
+h3 > .sec-edit-btn{float:right;padding:0 .42em;border:0;border-radius:5px;background:none;font-size:.8em;line-height:1.6;opacity:.55;}
 .sec-edit-btn:hover:not([disabled]){color:var(--text,#34443a) !important;}
 .sec-edit-btn[disabled]{opacity:.4;cursor:default;}
 .sec-edit-box{margin:.5rem 0 1rem;}
