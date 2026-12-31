@@ -3071,6 +3071,32 @@ def test_ordered_summary_rejects_meta_reply_without_body(monkeypatch):
     assert output[-1].startswith("event: done")
 
 
+def test_people_excluded_list_and_restore(monkeypatch):
+    """소개에서 뺀 인물 목록·되살리기(2027-01-01): 설정 '각주 제외' 탭이 GET으로 목록을, POST로 되살리기를 한다."""
+    import name_fix
+    calls = []
+
+    class Fake:
+        @staticmethod
+        def list_excluded():
+            return [{"id": 12, "english": "Elon Musk", "korean": "일론 머스크", "bio": "소개", "affiliation": "xAI"}]
+
+        @staticmethod
+        def set_excluded(pid, on):
+            calls.append((pid, on))
+            return True
+    monkeypatch.setattr(name_fix, "name_resolver", Fake)
+    client = app.app.test_client()
+    assert [p["id"] for p in client.get("/people/excluded").get_json()["people"]] == [12]
+    assert client.post("/people/excluded", json={"person_id": 12, "excluded": False}).get_json() == {"ok": True}
+    assert calls == [(12, False)]
+    monkeypatch.setattr(name_fix, "name_resolver", None)
+    assert client.get("/people/excluded").get_json() == {"people": []}
+    project = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for path in ("static/js/index.js", "static/js/mobile.js"):
+        assert "YS.renderExcludedPeople(" in _read_src(project, path)
+
+
 def test_people_korean_route(monkeypatch):
     """인명 한글로 보기(2026-12-13): 소개 창 단추 → 공용 name_resolver.set_prefer_korean, 원격(폰)에서도 허용."""
     import name_fix

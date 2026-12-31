@@ -349,6 +349,13 @@
     .term-excl-form { display: flex; gap: 6px; }
     .term-excl-form input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--border, #e5e7eb); border-radius: var(--radius-sm); font: inherit; }
     .term-excl-add { padding: 8px 12px; border: 1px solid var(--border, #e5e7eb); border-radius: var(--radius-sm); background: var(--surface, #fff); font: inherit; }
+    .people-excl-head { margin: 20px 0 6px; font-size: var(--fs-md); font-weight: 700; }
+    .people-excl-head small { display: block; margin-top: 2px; color: var(--muted); font-size: var(--fs-sm); font-weight: 400; }
+    .people-excl-row { display: flex; align-items: center; gap: 10px; padding: 5px 0; border-top: 1px solid var(--border); }
+    .people-excl-who { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-md); }
+    .people-excl-who b { font-weight: 600; }
+    .people-excl-who small { margin-left: 8px; color: var(--muted); font-size: var(--fs-sm); }
+    .people-excl-back { flex: none; padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: inherit; font: inherit; font-size: var(--fs-sm); cursor: pointer; }
     .modal-hdr h2 {
       margin: 0; font-size: var(--fs-xl); font-weight: 600; flex: 1; min-width: 0;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;

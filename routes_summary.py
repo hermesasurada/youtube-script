@@ -113,9 +113,11 @@ def get_prompt():
     return yt_core._json({"prompt": prompt, "grok_note": yt_summary._GROK_STYLE_NOTE})
 
 
-@app.route("/people/excluded", methods=["POST"])
+@app.route("/people/excluded", methods=["GET", "POST"])
 def people_excluded():
-    """인명 소개에서 빼기/되돌리기 {person_id, excluded}. yt·td 공용 캐시라 양쪽 모두에 적용된다."""
+    """인명 소개에서 빼기/되돌리기 {person_id, excluded}, GET은 뺀 인물 목록(설정 탭). yt·td 공용 캐시라 양쪽 모두에 적용된다."""
+    if request.method == "GET":
+        return yt_core._json({"people": name_fix.name_resolver.list_excluded() if name_fix.name_resolver else []})
     data = request.get_json(force=True) or {}
     try:
         pid = int(data.get("person_id"))

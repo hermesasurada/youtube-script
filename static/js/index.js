@@ -96,7 +96,10 @@ function switchPromptTab(name) {
     sec.classList.toggle('active', on);
     sec.hidden = !on;
   });
-  if (name === 'terms') renderTermExclusions();
+  if (name === 'terms') {
+    renderTermExclusions();
+    YS.renderExcludedPeople(document.getElementById('people-excl-list'));
+  }
   if (name === 'grok') loadGrokNote();
 }
 
@@ -146,7 +149,10 @@ function switchSettingsTab(name) {
     sec.hidden = !on;
   });
   try { localStorage.setItem('ytSettingsTab', name); } catch (e) {}
-  if (name === 'terms') renderTermExclusions();
+  if (name === 'terms') {
+    renderTermExclusions();
+    YS.renderExcludedPeople(document.getElementById('people-excl-list'));
+  }
 }
 async function openChannelsModal(tab) {
   let t = tab;

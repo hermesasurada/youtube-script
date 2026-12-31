@@ -71,7 +71,7 @@ _REMOTE_DATA_ALLOWED = {
     "/llm/model-marks",       # 요약 메타 칩의 제공사 로고(2026-11-21) — 읽기 전용
     "/collections/members",   # 채널 팝업 '영상 모음' 탭(2026-11-22) — 읽기 전용
     "/terms/excluded",        # 각주 제외 용어 — 요약 뷰어 ✕ 버튼(폰에서도 누른다)
-    "/people/excluded",       # 인명 소개에서 제외 — 소개 창의 제외 버튼(폰에서도 누른다)
+    "/people/excluded",       # 인명 소개에서 제외·되살리기 — 소개 창의 제외 버튼, 설정 탭의 목록(폰에서도 누른다)
     "/people/korean",         # 인명을 한글 표기로 보기 — 소개 창의 버튼(폰에서도 누른다)
 }
 _PHONE_UA  = re.compile(r"iPhone|iPod|Windows Phone", re.I)

@@ -2105,6 +2105,35 @@
       return (await r.json()).ok;
     } catch (e) { return false; }
   }
+  /* 설정 '각주 제외' 탭의 '소개에서 뺀 인물'(2027-01-01 사용자 지시) — 소개 창의 '되돌리기'는 창이 닫히면 사라지므로
+     여기서 언제든 되살린다. PC·모바일이 같은 목록을 그린다. 되살리면 다음에 글을 열 때부터 밑줄이 다시 붙는다. */
+  async function renderExcludedPeople(box) {
+    if (!box) return;
+    let people;
+    try {
+      const r = await fetch('/people/excluded', { headers: { Accept: 'application/json' } });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      people = (await r.json()).people || [];
+    } catch (e) {
+      box.innerHTML = '<span class="term-excl-empty">목록을 불러오지 못했습니다</span>';
+      return;
+    }
+    box.innerHTML = people.length ? people.map((p, i) => {
+      const sub = [p.english ? p.korean : '', p.affiliation].filter(Boolean).join(' · ');
+      return `<div class="people-excl-row" title="${attrEscape(p.bio || '')}"><span class="people-excl-who"><b>${escapeHtml(p.english || p.korean || '')}</b>`
+        + `${sub ? `<small>${escapeHtml(sub)}</small>` : ''}</span><button type="button" class="people-excl-back" data-i="${i}">되살리기</button></div>`;
+    }).join('') : '<span class="term-excl-empty">없음 — 인물 소개 창에서 제외하면 여기에 쌓입니다</span>';
+    box.querySelectorAll('.people-excl-back').forEach(b => b.addEventListener('click', async () => {
+      const p = people[Number(b.dataset.i)], name = p.english || p.korean;
+      b.disabled = true;
+      if (!(await _setPersonExcluded(p, false))) { b.disabled = false; _ysToast('되살리지 못했습니다'); return; }
+      await renderExcludedPeople(box);
+      undoToast(`${name} 소개를 되살렸습니다`, { label: '다시 제외', onUndo: async () => {
+        if (!(await _setPersonExcluded(p, true))) _ysToast('다시 제외하지 못했습니다');
+        renderExcludedPeople(box);
+      } });
+    }));
+  }
   // 소개 창의 '한글로 보기' 단추 — 원문 철자와 한글 표기가 모두 있는 외국인만(yt·td 공통, persons.prefer_korean)
   function _koButtonHtml(p) {
     if (!p.english || !p.korean || !Object.keys(p.display || {}).length) return '';
@@ -3199,6 +3228,7 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
     pinMetaToHead,
     ensureTermExclusions,
     apiTermExclusion,
+    renderExcludedPeople,
     applyTermExclusions,
     stripBriefMarks: _stripBriefMarks,
     setupStickySummarySections,
