@@ -59,16 +59,17 @@ function cycleItemDistill() {
 /* 영상 단위 증류 설정 변경 — null=미설정(채널 따름), true=포함, false=제외 */
 async function setItemDistill(value) {
   if (!_summaryItemId) return;
+  const itemId = _summaryItemId;
   try {
     const r = await fetch('/history/distill', {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ item_id: _summaryItemId, distill: value }),
+      body: JSON.stringify({ item_id: itemId, distill: value }),
     });
     const d = await r.json();
     if (d.error) throw new Error(d.error);
-    _setDistillUI(d);
+    if (itemId === _summaryItemId) _setDistillUI(d);
     // 목록의 증류 대상 표시·필터도 바로 맞춘다
-    const it = _historyItems.find(i => i.item_id === _summaryItemId);
+    const it = _historyItems.find(i => i.item_id === itemId);
     if (it && d.effective !== undefined) { it.distill = !!d.effective; if (_histDistillOnly) applyHistoryFilter(true); }
   } catch (e) {
     alert('증류 설정 실패: ' + e.message);
@@ -129,16 +130,18 @@ function _renderNormal() {
 /* 소제목 구간 직접 편집(✏️). 저장되면 화면을 지금 내용으로 다시 그린다. */
 function _attachSectionEditors(rootEl) {
   if (!rootEl || !_summaryItemId) return;
+  const itemId = _summaryItemId;
   YS.attachSectionEditors(rootEl, {
-    md: _summaryMd, itemId: _summaryItemId,
+    md: _summaryMd, itemId,
     onSaved: (content, blog) => {
+      loadHistory(true);
+      if (itemId !== _summaryItemId) return;               // 저장하는 사이 닫았거나 다른 영상을 열었다
       _summaryMd = content || _summaryMd;
       if (blog && _blogUrl) _setPubBtn(_blogUrl, blog);
       const place = YS.readPlace.get(_sumScroller());
       if (_immersive) _setImmersive(true);
       else { _renderNormal(); YS.markWords(_sumScroller(), YS.itemSearch.words()); }
       YS.readPlace.restore(_sumScroller(), place);
-      if (typeof loadHistory === 'function') loadHistory(true);
     },
   });
 }
@@ -345,27 +348,27 @@ function _setSummaryReadUI(isRead) {
   btn.classList.toggle('active', _summaryRead);
   btn.querySelector('.read-label').textContent = _summaryRead ? '읽음' : '읽음 처리';
   btn.title = _summaryRead ? '읽음 상태입니다. 클릭하면 안읽음으로 변경' : '읽음으로 표시';
+  btn.disabled = false;
 }
 
 async function toggleSummaryRead(btn) {
   if (!_summaryItemId) return;
-  const next = !_summaryRead;
+  const next = !_summaryRead, itemId = _summaryItemId, ctl = _openCtl;
   btn.disabled = true;
   try {
-    const result = await YS.apiMarkRead(_summaryItemId, next);
+    const result = await YS.apiMarkRead(itemId, next);
     if (!result) throw new Error('상태 변경 실패');
     if (result.revision) _historyRevision = result.revision;
-    const item = _historyItems.find(i => i.item_id === _summaryItemId);
+    const item = _historyItems.find(i => i.item_id === itemId);
     if (item) item.is_read = next;
-    _setSummaryReadUI(next);
+    if (itemId === _summaryItemId) _setSummaryReadUI(next);
     applyHistoryFilter(true);
     // 다 읽었다는 표시이므로 목록으로 돌려보낸다. 안읽음으로 되돌리는 경우는
-    // 계속 보려는 것이라 닫지 않는다(2026-09-20 사용자 지시).
-    if (next) closeSummaryModal();
+    // 계속 보려는 것이라 닫지 않는다(2026-09-20 사용자 지시). 그사이 새로 연 창은 닫지 않는다.
+    if (next && ctl === _openCtl) closeSummaryModal();
   } catch (e) {
     YS.toast('읽음 상태를 바꾸지 못했습니다');
-  } finally {
-    btn.disabled = false;
+    if (itemId === _summaryItemId) btn.disabled = false;
   }
 }
 let _immersive = false;
@@ -420,9 +423,12 @@ function _onSumScroll() {
 document.getElementById('sum-panel-body').addEventListener('scroll', _onSumScroll, { passive: true });
 document.querySelector('#sum-immersive-body .imm-text').addEventListener('scroll', _onSumScroll, { passive: true });
 
-let _openCtl = null;      // 지금 여는 중인 요약·전사 요청 — 다른 영상을 열거나 닫으면 취소해 늦은 응답이 화면을 덮지 않는다
+let _openCtl = null;      // 지금 연 창의 요약·전사 요청 — 다른 영상을 열거나 닫으면 취소해 늦은 응답이 화면을 덮지 않는다
+/* 열린 글 번호도 비운다 — 저장·읽음·증류·발행 응답은 '누를 때의 번호 === _summaryItemId'일 때만 화면을 고친다. */
 function _newOpen() {
   if (_openCtl) _openCtl.abort();
+  _summaryItemId = 0;
+  _summaryMd = '';
   return _openCtl = new AbortController();
 }
 
@@ -432,7 +438,7 @@ async function openSummaryModal(itemId, title) {
   YS.readPlace.leave();
   const ctl = _newOpen();
   _summaryItemId = itemId;                              // 증류 설정 변경 대상
-  _summaryMd = _titleKo = '';
+  _titleKo = '';
   _setPubBtn('');
   _setSummaryReadUI(false);
   _setSummaryVideoLinks('');
@@ -591,7 +597,8 @@ function _paintImmCount() {
   if (badge.hidden) return;
   const line = gal.scrollTop + gal.clientHeight * 0.4;
   const at = gal.scrollTop > 0 && gal.scrollTop >= galMax - 2 ? tops.length : Math.max(1, tops.filter(t => t <= line).length);
-  badge.textContent = `${at} / ${tops.length}`;
+  const text = `${at} / ${tops.length}`;
+  if (badge.textContent !== text) badge.textContent = text;   // 같은 번호를 다시 쓰면 스크롤마다 배치를 다시 계산한다
 }
 // 스크롤 이벤트는 화면 프레임마다 한 번꼴이라 바로 계산한다
 document.querySelector('#sum-immersive-body .imm-text').addEventListener('scroll', () => { _galByHand = false; _syncImmGallery(); }, { passive: true });

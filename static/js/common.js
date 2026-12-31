@@ -1209,6 +1209,7 @@
         } catch (e) {
           status.textContent = e.message;
           save.disabled = cancel.disabled = false;
+          if (!box.isConnected) _ysToast('구간 수정을 저장하지 못했습니다 — 그 영상을 다시 열면 쓰던 내용이 남아 있습니다');
         }
       };
     }
@@ -1285,7 +1286,10 @@
               if (d.blog) document.dispatchEvent(
                 new CustomEvent('ys:blog-state', { detail: { itemId, blog: d.blog } }));
               show();
-            } catch (e) { status.textContent = e.message; save.disabled = cancel.disabled = false; }
+            } catch (e) {
+              status.textContent = e.message; save.disabled = cancel.disabled = false;
+              if (!box.isConnected) _ysToast('메모를 저장하지 못했습니다 — 그 영상을 다시 열면 쓰던 내용이 남아 있습니다');
+            }
           };
           if (draft === undefined) input.focus();
           else status.textContent = '작성 중이던 메모';
@@ -1696,7 +1700,7 @@
   };
   if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('pagehide', () => readPlace.flush());
 
-  /** 요약을 연 직후 첫 자리 — 본문 검색으로 왔으면 찾은 단어로, 아니면 읽던 자리로. */
+  /** 요약을 연 직후 첫 자리 — 본문 검색으로 왔으면 찾은 단어로, 아니면 읽던 자리로. 옮겼으면 true. */
   function landSummary(scroller, itemId) {
     const words = itemSearch.words();
     const hits = markWords(scroller, words);
@@ -1705,16 +1709,18 @@
       const first = hits.find(el => own(el) && !el.closest('.ys-tldr')) || hits.find(own) || hits[0];
       if (!first) {
         if (itemSearch.scope === 'transcript') _ysToast('요약에는 없는 말입니다 — 카드 ⋯ 메뉴의 전사 보기에서 찾을 수 있습니다');
-        return;
+        return false;
       }
       const card = first.closest('details');
       if (card) card.open = true;
       scroller.scrollTop += first.getBoundingClientRect().top - scroller.getBoundingClientRect().top - scroller.clientHeight * 0.35;
-      return;
+      return true;
     }
-    if (readPlace.restore(scroller, readPlace.saved(itemId))) {
+    const back = readPlace.restore(scroller, readPlace.saved(itemId));
+    if (back) {
       readPlace._toast = undoToast('읽던 곳부터 이어서 봅니다', { label: '처음부터', ms: 4000, raise: true, onUndo: () => { scroller.scrollTop = 0; } });
     }
+    return back;
   }
   /** 전사 원문 — 전사 검색 중이면 찾은 말을 강조하고 첫 자리로 간다. */
   function showTranscript(el, text) {

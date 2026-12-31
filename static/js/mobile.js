@@ -489,10 +489,13 @@ function _updateReadingChrome() {
 document.getElementById('modal-body').addEventListener('scroll', _updateReadingChrome, { passive: true });
 
 /* 새 팝업을 열 때마다 앞에서 받던 요약·전사 요청을 취소한다 — 늦게 온 글이 다른 영상 화면을 덮지 않는다.
-   반환한 컨트롤러가 _openCtl과 같을 때만 화면을 그린다. */
+   반환한 컨트롤러가 _openCtl과 같을 때만 화면을 그린다. 열린 글 번호도 비워, 저장·읽음·증류·발행 응답은
+   '누를 때의 번호 === _summaryItemId'일 때만 화면을 고친다. */
 let _openCtl = null;
 function _newOpen() {
   if (_openCtl) _openCtl.abort();
+  _summaryItemId = 0;
+  _summaryMd = '';
   return _openCtl = new AbortController();
 }
 function openModal(title, kind = 'content') {
@@ -901,26 +904,27 @@ function _setSummaryReadUIM(isRead) {
   btn.classList.toggle('active', _summaryReadM);
   btn.querySelector('.read-label').textContent = _summaryReadM ? '읽음' : '읽음 처리';
   btn.title = _summaryReadM ? '읽음 상태입니다. 탭하면 안읽음으로 변경' : '읽음으로 표시';
+  btn.disabled = false;
 }
 
 async function toggleSummaryReadM(btn) {
   if (!_summaryItemId) return;
-  const next = !_summaryReadM;
+  const next = !_summaryReadM, itemId = _summaryItemId, ctl = _openCtl;
   btn.disabled = true;
   try {
-    const result = await YS.apiMarkRead(_summaryItemId, next);
+    const result = await YS.apiMarkRead(itemId, next);
     if (!result) throw new Error('상태 변경 실패');
     if (result.revision) HISTORY_REVISION = result.revision;
-    const item = ALL.find(i => i.item_id === _summaryItemId);
+    const item = ALL.find(i => i.item_id === itemId);
     if (item) item.is_read = next;
-    _setSummaryReadUIM(next);
+    if (itemId === _summaryItemId) _setSummaryReadUIM(next);
     applyFilter({ keep: true });
     // 읽음 표시 = 다 봤다는 뜻이므로 목록으로 돌아간다. 안읽음 되돌리기는 닫지 않는다.
-    if (next) closeModal();
+    // 그사이 새로 연 창은 닫지 않는다.
+    if (next && ctl === _openCtl) closeModal();
   } catch (e) {
     YS.toast('읽음 상태를 바꾸지 못했습니다');
-  } finally {
-    btn.disabled = false;
+    if (itemId === _summaryItemId) btn.disabled = false;
   }
 }
 
@@ -951,7 +955,6 @@ async function openSummary(itemId, title) {
   $('font-ctrl').hidden = false;
   _applyReaderFs();
   _applyReaderFont();
-  _summaryMd = '';
   _titleKoM = '';
   _summaryItemId = itemId;
   _setSummaryReadUIM(false);
@@ -978,7 +981,11 @@ async function openSummary(itemId, title) {
       _setPubBtnM(d.blog_url, d.blog);
       _setDistillUI(d.distill);
       $('summary-actions').hidden = !_summaryMd;
-      YS.landSummary($('modal-body'), itemId);                // 검색한 단어 또는 읽던 자리로
+      // 검색한 단어 또는 읽던 자리로. 옮긴 뒤 스크롤 이벤트가 제목의 원제 줄을 접으면 그만큼 밀린 자리가
+      // 다시 적혀 열 때마다 위로 올라갔다 — 접힌 상태(읽기 모드)로 먼저 두고 옮긴다.
+      const m = $('modal'), body = $('modal-body');
+      m.classList.add('reading');
+      m.classList.toggle('reading', YS.landSummary(body, itemId) && body.scrollTop >= 60);
     }
   } catch (e) {
     if (ctl !== _openCtl) return;                             // 다른 영상을 열었거나 닫았다
@@ -1027,15 +1034,16 @@ function cycleItemDistill() {
 /* 영상 단위 증류 설정 — null=미설정(채널 따름), true=포함, false=제외 */
 async function setItemDistill(value) {
   if (!_summaryItemId) return;
+  const itemId = _summaryItemId;
   try {
     const r = await fetch('/history/distill', {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ item_id: _summaryItemId, distill: value }),
+      body: JSON.stringify({ item_id: itemId, distill: value }),
     });
     const d = await r.json();
     if (d.error) throw new Error(d.error);
-    _setDistillUI(d);
-    const it = ALL.find(i => i.item_id === _summaryItemId);   // 목록의 증류 필터도 바로 맞춘다
+    if (itemId === _summaryItemId) _setDistillUI(d);
+    const it = ALL.find(i => i.item_id === itemId);   // 목록의 증류 필터도 바로 맞춘다
     if (it && d.effective !== undefined) it.distill = !!d.effective;
   } catch (e) {
     alert('증류 설정 실패: ' + e.message);
@@ -1064,16 +1072,18 @@ function _setPubBtnM(url, state) {
 /* 소제목 구간 직접 편집(✏️) — 저장되면 본문을 다시 그린다(데스크톱과 같은 엔드포인트). */
 function _attachSectionEditorsM(rootEl) {
   if (!rootEl || !_summaryItemId) return;
+  const itemId = _summaryItemId;
   YS.attachSectionEditors(rootEl, {
-    md: _summaryMd, itemId: _summaryItemId,
+    md: _summaryMd, itemId,
     onSaved: (content, blog) => {
+      loadHistory(true);
+      if (itemId !== _summaryItemId) return;               // 저장하는 사이 닫았거나 다른 영상·큐를 열었다
       _summaryMd = content || _summaryMd;
       if (blog && _blogUrl) _setPubBtnM(_blogUrl, blog);
       const place = YS.readPlace.get($('modal-body'));
       _drawSummaryM();
       YS.markWords($('modal-body'), YS.itemSearch.words());
       YS.readPlace.restore($('modal-body'), place);
-      if (typeof loadHistory === 'function') loadHistory(true);
     },
   });
 }
