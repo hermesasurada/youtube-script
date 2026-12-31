@@ -62,12 +62,16 @@ def _models(slots) -> list[str]:
     return sorted(str(s["model"]) for s in slots)
 
 
+_AUTH_RE = re.compile(r"authenticat|unauthor|oauth|api key|/login|\b401\b|인증", re.I)
+
+
 def hold(msg: str, slots) -> datetime:
     """요약 모델이 모두 막힌 것을 적어 두고 풀리는 시각을 돌려준다. 요약 슬롯을 바꾸면 바로 풀린다."""
     until = datetime.now() + timedelta(seconds=hold_seconds(msg))
     tmp = cm_base.HOLD_PATH + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"until": until.isoformat(timespec="seconds"), "models": _models(slots)}, f)
+        json.dump({"until": until.isoformat(timespec="seconds"), "models": _models(slots),
+                   "why": "모델 인증 문제" if _AUTH_RE.search(msg or "") else "모델 사용량 한도"}, f)
     os.replace(tmp, cm_base.HOLD_PATH)
     return until
 
@@ -80,6 +84,15 @@ def held_until(slots) -> datetime | None:
         return until if until > datetime.now() and data["models"] == _models(slots) else None
     except (OSError, ValueError, KeyError, TypeError):
         return None
+
+
+def hold_why() -> str:
+    """쉬는 까닭 한마디 — 큐 화면용."""
+    try:
+        with open(cm_base.HOLD_PATH, encoding="utf-8") as f:
+            return json.load(f).get("why") or "모델 사용량 한도"
+    except (OSError, ValueError, AttributeError):
+        return "모델 사용량 한도"
 
 
 def summarizer_gate(families) -> tuple[bool, str, str]:

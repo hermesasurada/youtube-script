@@ -42,6 +42,7 @@ function _saveHistFilter() {
     localStorage.setItem(HIST_FILTER_KEY, JSON.stringify({
       uploader: document.getElementById('hf-uploader').value,
       title:    document.getElementById('hf-title').value,
+      scope:    document.getElementById('hf-scope').value,
       unread:   _histUnreadOnly,
       bookmark: _histBookmarkOnly,
       distill:  _histDistillOnly,
@@ -55,6 +56,7 @@ function _saveHistFilter() {
 function _restoreHistFilter() {
   let s;
   try { s = JSON.parse(localStorage.getItem(HIST_FILTER_KEY) || 'null'); } catch { s = null; }
+  YS.itemSearch.fillSelect(document.getElementById('hf-scope'), s && s.scope);
   if (!s) return;
   _histRestoring = true;
   try {
@@ -91,6 +93,7 @@ async function loadHistory(force = false) {
   await YS.collections.load(force);   // 영상 모음별 이력 id(모음 필터용)
   _updateSortBtn();   // 저장된 정렬값 → 토글 버튼 라벨 반영
   _restoreHistFilter();          // 저장된 검색조건 복원(업로더 옵션 채운 뒤여야 값이 붙는다)
+  await YS.itemSearch.run(document.getElementById('hf-title').value, document.getElementById('hf-scope').value, () => {}, { force: true });
   applyHistoryFilter();
   if (_histRestorePage > 1) {    // 보던 페이지로 복귀(필터 결과 범위 밖이면 렌더가 클램프)
     _historyPage = _histRestorePage;
@@ -157,7 +160,7 @@ function _renderCollectionList(box) {
 function pickCollection(slug) {
   _histCollection = slug || '';
   if (_histCollection) document.getElementById('hf-uploader').value = '';
-  document.getElementById('uploader-modal').classList.remove('open');
+  closeUploaderModal();
   applyHistoryFilter();
 }
 function _renderUploaderList() {
@@ -193,50 +196,67 @@ function openUploaderModal() {
   document.getElementById('uploader-search').value = '';
   _uploaderTab = _histCollection ? 'coll' : '';   // 모음을 걸어 둔 상태면 모음 탭부터
   _renderUploaderList();
-  document.getElementById('uploader-modal').classList.add('open');
+  openDialog('uploader-modal');
   const sel = document.querySelector('#uploader-list .uploader-item.selected');
   (sel || document.getElementById('uploader-search')).focus();
   if (sel) sel.scrollIntoView({ block: 'nearest' });
 }
 function closeUploaderModal() {
-  document.getElementById('uploader-modal').classList.remove('open');
-  document.getElementById('hf-uploader-btn')?.focus();
+  closeDialog('uploader-modal');
 }
 function pickUploader(uploader) {
   const sel = document.getElementById('hf-uploader');
   if (uploader && ![...sel.options].some(o => o.value === uploader)) return;
   sel.value = uploader || '';
   if (uploader) _histCollection = '';      // 채널을 고르면 모음 필터는 푼다
-  document.getElementById('uploader-modal').classList.remove('open');
+  closeUploaderModal();
   applyHistoryFilter();
 }
-document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && document.getElementById('uploader-modal')?.classList.contains('open')) {
-    e.preventDefault();
-    closeUploaderModal();
-  }
-});
-
 function clearTitleSearch() {
   const inp = document.getElementById('hf-title');
   inp.value = '';
-  document.getElementById('hf-clear-btn').classList.remove('visible');
-  applyHistoryFilter();
+  searchHistory();
   inp.focus();
+}
+/* 검색어·범위가 바뀔 때 — 제목·채널은 바로, 본문·전사·메모는 입력이 잠시 멈추면 서버에 묻는다 */
+let _searchTimer = 0;
+function searchHistory() {
+  const q = document.getElementById('hf-title').value, scope = document.getElementById('hf-scope').value;
+  document.getElementById('hf-clear-btn').classList.toggle('visible', !!q.trim());
+  clearTimeout(_searchTimer);
+  _searchTimer = setTimeout(() => YS.itemSearch.run(q, scope, () => applyHistoryFilter()), scope === 'title' ? 0 : 250);
+}
+/* 켜진 조건 칩(2026-12-31, 폰과 같은 모양) — 누르면 그 조건만 꺼진다 */
+function _paintFilterChips() {
+  const uploader = document.getElementById('hf-uploader').value;
+  const coll = _histCollection && YS.collections.get(_histCollection);
+  YS.filterChips(document.getElementById('hf-chips'), [
+    coll && ['collection', coll.title],
+    uploader && ['uploader', uploader],
+    _histUnreadOnly && ['unread', '미읽음만'],
+    _histBookmarkOnly && ['bookmark', '북마크만'],
+    _histDistillOnly && ['distill', '증류만'],
+  ].filter(Boolean), k => {
+    if (k === 'unread') return toggleUnreadFilter();
+    if (k === 'bookmark') return toggleBookmarkFilter();
+    if (k === 'distill') return toggleDistillFilter();
+    if (k === 'uploader') document.getElementById('hf-uploader').value = '';
+    else _histCollection = '';
+    applyHistoryFilter();
+  });
 }
 
 function applyHistoryFilter(keepPage = false) {
   const uploader = document.getElementById('hf-uploader').value;
   _paintUploaderBtn();
-  const titleQ   = document.getElementById('hf-title').value.trim().toLowerCase();
-  document.getElementById('hf-clear-btn').classList.toggle('visible', titleQ.length > 0);
+  _paintFilterChips();
+  document.getElementById('hf-clear-btn').classList.toggle('visible', !!document.getElementById('hf-title').value.trim());
 
   _historyFiltered = _historyItems.filter(item => {
     if (YS.isPendingDelete(item.item_id)) return false;   // 되돌리기 대기 중인 삭제
     if (uploader && item.uploader !== uploader)  return false;
     if (_histCollection && !YS.collections.has(_histCollection, item.item_id)) return false;
-    if (titleQ   && !item.title.toLowerCase().includes(titleQ)
-                 && !(item.title_ko || '').toLowerCase().includes(titleQ)) return false;
+    if (!YS.itemSearch.matches(item)) return false;
     if (_histUnreadOnly && item.is_read) return false;
     if (_histBookmarkOnly && !item.bookmark) return false;
     // 증류만 = 증류 대상이면서 영상 게시일 7일 이내(2026-11-07 사용자 지시)
@@ -337,9 +357,9 @@ async function toggleBookmark(btn, ev) {
   const next = btn.dataset.on !== '1';
   try {
     const result = await YS.apiBookmark(itemId, next);
-    if (!result) return;
+    if (!result) throw new Error();
     if (result.revision) _historyRevision = result.revision;
-  } catch { return; }
+  } catch { YS.toast('북마크를 바꾸지 못했습니다'); return; }
   const item = _historyItems.find(i => i.item_id === itemId);
   if (item) item.bookmark = next;
   btn.dataset.on = next ? '1' : '0';
@@ -362,9 +382,9 @@ async function toggleRead(btn) {
 
   try {
     const result = await YS.apiMarkRead(itemId, newRead);
-    if (!result) return;
+    if (!result) throw new Error();
     if (result.revision) _historyRevision = result.revision;
-  } catch { return; }
+  } catch { YS.toast('읽음 상태를 바꾸지 못했습니다'); return; }
 
   // _historyItems 내 해당 항목 업데이트
   const item = _historyItems.find(i => i.item_id === itemId);
@@ -400,7 +420,7 @@ async function _undoRead(itemId) {
     const result = await YS.apiMarkRead(itemId, false);
     if (!result) throw new Error();
     if (result.revision) _historyRevision = result.revision;
-  } catch { alert('되돌리기 실패'); return; }
+  } catch { YS.toast('되돌리지 못했습니다'); return; }
   const item = _historyItems.find(i => i.item_id === itemId);
   if (item) item.is_read = false;
   applyHistoryFilter(true);
@@ -592,6 +612,7 @@ function _renderHistoryList() {
       <div class="hist-card-body">
         <h3 class="hist-card-title" title="${titleAttr}">${unreadDot}${esc(T.main)}</h3>
         ${T.orig ? `<div class="hist-card-orig">${esc(T.orig)}</div>` : ''}
+        ${YS.itemSearch.snippet(item)}
         <div class="hist-card-meta">${uploaderHtml}</div>
         <div class="hist-card-footer">
           <span class="hist-card-left"><span class="hist-card-date" title="${_histSortKey === 'upload' ? '영상 게시일' : '전사 처리일'}">${YS.fmtDateShort(histDisplayDate(item))}</span><span class="hist-card-id" data-id="${item.item_id}" title="클릭하면 id 복사">#${item.item_id}</span></span>

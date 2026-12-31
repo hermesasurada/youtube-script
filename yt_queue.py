@@ -156,46 +156,97 @@ def _kick_drain_if_idle() -> bool:
     return _spawn_drain()
 
 
-def _attach_queue_eta(overview: dict) -> dict:
-    """대기 항목에 예정 시작 시각(eta, epoch초)을 붙인다.
+def _epoch(ts: str | None) -> float:
+    try:
+        return time.mktime(time.strptime(ts or "", "%Y-%m-%d %H:%M:%S"))
+    except ValueError:
+        return float("inf")
 
-    실제 처리가 주기 이상 없었으면 첫 슬롯은 지금이다(수동 추가 즉시 시작).
-    본편(pending)과 캡처(kf_retry)는 슬롯이 분리돼 있어 각자 순번 × 주기로
-    계산한다. deferred는 복귀 시점이 due에 달려 있어 예정을 확정할 수 없으므로
-    붙이지 않는다(재시도 시각만 표시).
+
+def _summary_hold() -> dict | None:
+    """요약 모델이 모두 한도·인증으로 막혀 큐가 쉬는 중이면 {until(epoch초), why}."""
+    import cm_health
+    until = cm_health.held_until(db.get_monitor_summary_slots()["slots"])
+    return {"until": until.timestamp(), "why": cm_health.hold_why()} if until else None
+
+
+# 큐에 남는 사유 문구 → 화면에 보일 까닭 한 줄. 위에서부터 처음 맞는 것.
+_WHY_BY_KIND = {
+    "llm_unavailable": "요약 모델 응답 실패",
+    "live_upcoming": "라이브·프리미어 시작 대기",
+    "metadata_transient": "영상 정보 조회 실패",
+    "worker_interrupted": "처리 중 중단됨",
+}
+_WHY_PATTERNS = [(re.compile(p, re.I), text) for p, text in (
+    (r"한도·인증", "모델 사용량 한도"),
+    (r"^VOD 처리 대기", "라이브 직후 영상 준비 대기"),
+    (r"vision_failed", "캡처 판정 실패"),
+    (r"download_failed", "캡처용 영상 받기 실패"),
+    (r"no_frames", "캡처할 화면 추출 실패"),
+    (r"^캡처 (?:실패|재시도)", "캡처 실패"),
+    (r"HTTP Error 403|\b403\b", "유튜브가 영상 받기를 거부함(403)"),
+    (r"sign in to confirm|not a bot", "유튜브가 로그인 확인을 요구함"),
+    (r"\b429\b|too many requests", "유튜브 요청 제한(429)"),
+    (r"시간초과|timed? ?out", "시간 초과"),
+    (r"서버 재시작", "처리 중 서버 재시작"),
+)]
+
+
+def _why(v: dict) -> str:
+    """재시도 예약·실패 행의 까닭 한 줄. 모르는 문구는 머리말만 다듬어 그대로 보인다."""
+    reason = (v.get("reason") or v.get("last_fail_reason") or "").strip()
+    if v.get("status") == "deferred" and v.get("error_kind") in _WHY_BY_KIND:
+        return _WHY_BY_KIND[v["error_kind"]]
+    for pattern, text in _WHY_PATTERNS:
+        if pattern.search(reason):
+            return text
+    reason = re.sub(r"^meta_error:\s*(?:ERROR:\s*)?(?:\[[^\]]*\]\s*[\w-]*:?\s*)?", "영상 정보 조회 실패: ", reason)
+    reason = re.sub(r"^전사 error:?\s*", "전사 실패: ", reason).rstrip(": ")
+    return " ".join(reason.split())[:90]
+
+
+def _assign_slots(rows: list[dict], base: float) -> None:
+    """주기마다 '그 시점까지 줄에 선 항목' 중 순번이 가장 앞선 한 건을 처리한다고 보고 eta를 붙인다.
+
+    재시도 시각(next_retry_at)이 남은 항목은 그때부터 줄에 선다 — 단순 순번 곱으로는 순서가 어긋난다
+    (재시도 간격과 처리 주기가 같은 박자라 자주 겹친다). ready가 없는 주기는 배정 없이 지나가므로,
+    항목 수가 아니라 '남은 항목이 있는 동안' 주기를 소비한다.
     """
-    now = time.time()
-    base = _next_drain_epoch(now)
-
-    def _epoch(ts: str) -> float:
-        try:
-            return time.mktime(time.strptime(ts, "%Y-%m-%d %H:%M:%S"))
-        except Exception:
-            return float("inf")
-
-    waiting = overview.get("waiting", [])
-    # 본편 슬롯 시뮬레이션: 주기마다 '그 시점까지 줄에 선 항목'(pending +
-    # 복귀 시각이 지난 deferred) 중 position이 가장 앞선 것이 처리된다.
-    # deferred는 due가 돼야 복귀하므로, 단순 순번 곱으로는 순서가 어긋난다
-    # (재시도 간격과 처리 주기가 같은 박자라 자주 겹친다).
-    main = [v for v in waiting if v.get("status") in ("pending", "deferred")]
-    remain = list(main)
-    t = base
-    # ready가 없는 주기(예: 재시도 예약이 발화보다 몇 초 늦은 경우)는 배정 없이
-    # 지나가므로, 항목 수가 아니라 '남은 항목이 있는 동안' 주기를 소비한다.
-    for _ in range(len(main) * 4 + 8):
+    remain, t = list(rows), base
+    for _ in range(len(rows) * 4 + 8):
         if not remain:
             break
         ready = [v for v in remain
-                 if v["status"] == "pending" or _epoch(v.get("next_retry_at") or "") <= t]
+                 if v["status"] == "pending"
+                 or (v["status"] == "kf_retry" and not v.get("next_retry_at"))
+                 or _epoch(v.get("next_retry_at")) <= t]
         if ready:
             pick = min(ready, key=lambda v: (v.get("position") or v["id"], v["id"]))
             pick["eta"] = t
             remain.remove(pick)
         t += _QUEUE_CYCLE_SEC
-    n_kf = 0
+
+
+def _attach_queue_eta(overview: dict) -> dict:
+    """대기 항목에 예정 시작 시각(eta, epoch초)과 까닭(why)을 붙인다.
+
+    실제 처리가 주기 이상 없었으면 첫 슬롯은 지금이다(수동 추가 즉시 시작). 본편과 캡처(kf_retry)는
+    슬롯이 따로라 각자 센다. 요약 모델이 한도·인증으로 막혀 있으면 둘 다 풀리는 시각부터다(`hold`).
+    """
+    base = _next_drain_epoch(time.time())
+    hold = _summary_hold()
+    if hold:
+        base = max(base, hold["until"])
+    overview["hold"] = hold
+    waiting = overview.get("waiting", [])
+    _assign_slots([v for v in waiting if v.get("status") in ("pending", "deferred")], base)
+    _assign_slots([v for v in waiting if v.get("status") == "kf_retry"], base)
     for v in waiting:
-        if v.get("status") == "kf_retry":
-            v["eta"] = base + n_kf * _QUEUE_CYCLE_SEC
-            n_kf += 1
+        if v.get("status") in ("deferred", "kf_retry"):
+            v["why"] = _why(v)
+        if hold and v.get("status") != "processing" and v.get("eta") is not None:
+            v["why"] = hold["why"]
+    for v in overview.get("recent", []):
+        if v.get("status") == "failed":
+            v["why"] = _why(v)
     return overview

@@ -3,6 +3,50 @@
    index-summary → index-boot 순서로 읽는다(2026-11-17 index.js에서 분리). */
 const DEFAULT_PROMPT = (typeof __DEFAULT_PROMPT__ !== 'undefined') ? __DEFAULT_PROMPT__ : "다음 전사 텍스트를 한국어로 핵심만 간결히 요약해 주세요.";
 
+/* ── 팝업 공통(2026-12-31) — ESC로 맨 위 팝업 닫기, Tab은 팝업 안에서만 돌기, 닫으면 열기 전 자리로 포커스 돌리기 ──
+   메뉴·확인창·표지 창·캡처 확대 창이 떠 있으면 ESC는 그쪽이 먼저 쓴다(각자 이벤트를 멈춘다). */
+const _DIALOG_CLOSE = {
+  'sum-overlay': () => closeSummaryModal(), 'trans-overlay': () => closeTranscriptModal(),
+  'queue-overlay': () => closeQueueModal(), 'channels-overlay': () => closeChannelsModal(),
+  'prompt-overlay': () => closePromptModal(), 'uploader-modal': () => closeUploaderModal(),
+};
+let _dialogs = [];           // 열린 순서 [{id, from: 열기 전 포커스}]
+const _dialogPanel = id => document.getElementById(id).firstElementChild;
+function openDialog(id) {
+  const el = document.getElementById(id), panel = _dialogPanel(id);
+  if (!_dialogs.some(d => d.id === id)) _dialogs.push({ id, from: document.activeElement });
+  if (el.classList.contains('modal-overlay')) el.classList.add('open');
+  else { el.hidden = false; document.body.style.overflow = 'hidden'; }
+  panel.setAttribute('role', 'dialog');
+  panel.setAttribute('aria-modal', 'true');
+  panel.tabIndex = -1;
+  panel.focus({ preventScroll: true });
+}
+function closeDialog(id) {
+  const el = document.getElementById(id), own = _dialogs.find(d => d.id === id);
+  if (el.classList.contains('modal-overlay')) el.classList.remove('open');
+  else el.hidden = true;
+  _dialogs = _dialogs.filter(d => d.id !== id);
+  if (!_dialogs.length) document.body.style.overflow = '';
+  if (own && own.from && own.from.isConnected) own.from.focus({ preventScroll: true });
+}
+document.addEventListener('keydown', e => {
+  const top = _dialogs[_dialogs.length - 1];
+  if (!top || e.isComposing) return;           // 한글 조합 중의 ESC는 조합 취소다
+  if (e.key === 'Escape') { e.preventDefault(); _DIALOG_CLOSE[top.id](); return; }
+  if (e.key !== 'Tab') return;
+  const panel = _dialogPanel(top.id), at = document.activeElement;
+  if (at !== document.body && !panel.contains(at)) return;    // 팝업 위에 뜬 메뉴·확인창
+  const list = [...panel.querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex]')]
+    .filter(el => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length);
+  if (!list.length) return;
+  const last = list[list.length - 1];
+  if (e.shiftKey ? (at === list[0] || at === panel || at === document.body) : (at === last || at === document.body)) {
+    e.preventDefault();
+    (e.shiftKey ? last : list[0]).focus();
+  }
+});
+
 /* ── Prompt persistence (사이드바 팝업) ── */
 async function loadSavedPrompt() {
   try {
@@ -76,17 +120,13 @@ async function loadGrokNote() {
 
 function openPromptModal() {
   if (!document.getElementById('prompt-text').value) loadSavedPrompt();
-  document.getElementById('prompt-warn').hidden = true;
-  document.getElementById('save-status').textContent = '';
-  document.getElementById('prompt-overlay').hidden = false;
-  document.body.style.overflow = 'hidden';
+  openDialog('prompt-overlay');
   switchPromptTab('prompt');
 }
 
 
 function closePromptModal() {
-  document.getElementById('prompt-overlay').hidden = true;
-  document.body.style.overflow = '';
+  closeDialog('prompt-overlay');
 }
 
 function handlePromptOverlayClick(e) {
@@ -112,16 +152,14 @@ async function openChannelsModal(tab) {
   let t = tab;
   if (!t) { try { t = localStorage.getItem('ytSettingsTab'); } catch (e) {} }
   switchSettingsTab(t || 'model');
-  document.getElementById('channels-overlay').hidden = false;
-  document.body.style.overflow = 'hidden';
+  openDialog('channels-overlay');
   if (_channelsCache) renderChannels(_channelsCache);
   else document.getElementById('channels-list').innerHTML =
     '<div class="utility-loading"><span></span><span></span><span></span></div>';
   requestAnimationFrame(() => { loadChannels({force: !!_channelsCache}); });
 }
 function closeChannelsModal() {
-  document.getElementById('channels-overlay').hidden = true;
-  document.body.style.overflow = '';
+  closeDialog('channels-overlay');
 }
 function handleChannelsOverlayClick(e) {
   if (e.target.id === 'channels-overlay') closeChannelsModal();
@@ -174,8 +212,6 @@ async function loadChannels({force = false} = {}) {
     }
   }
 }
-
-/* {transcript} 자리표시자 검증 후 저장. 누락 시 차단(요약 시 전사 본문이 안 들어감). */
 
 const IS_REMOTE = document.body.classList.contains('remote-mode');
 

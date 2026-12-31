@@ -265,9 +265,11 @@ def queue_overview(recent: int = 10) -> dict:
             ORDER BY q.updated_at DESC LIMIT ?""", (recent,))]
     for v in waiting:
         _annotate_flags(conn, v)
+        _annotate_item(conn, v)
     excluded = set(db.distill_excluded_names())
     for v in finished:
         _annotate_flags(conn, v)
+        _annotate_item(conn, v)
         _annotate_result(conn, v, excluded)
     return {"waiting": waiting, "recent": finished}
 
@@ -290,6 +292,41 @@ def _annotate_flags(conn, v: dict) -> None:
             v[key + "_on"], v[key + "_src"] = True, "default"
 
 
+def _annotate_item(conn, v: dict) -> None:
+    """요약이 있으면 그 이력 번호(제목을 눌러 연다), 처리 중이면 지금 단계(전사·요약·캡처)."""
+    it = conn.execute(
+        "SELECT rowid AS id, summary_path, mtime_summary FROM items WHERE yt_id = ? ORDER BY rowid DESC LIMIT 1",
+        (v.get("yt_id"),)).fetchone()
+    has_summary = it is not None and bool(it["summary_path"])
+    v["item_id"] = it["id"] if has_summary else None
+    if v["status"] != "processing":
+        return
+    try:
+        claimed = datetime.strptime(v.get("claimed_at") or "", "%Y-%m-%d %H:%M:%S").timestamp()
+    except ValueError:
+        claimed = 0.0
+    if v.get("kf_attempts") or (has_summary and (it["mtime_summary"] or 0) >= claimed):
+        v["phase"] = "capture"
+    else:
+        v["phase"] = "summary" if v.get("txt_path") else "transcribe"
+
+
+# 캡처 없이 끝난 까닭 — channel_monitor가 완료 행의 reason에 이 문구로 적는다(NO_CAPTURE + 까닭).
+NO_CAPTURE = "캡처 없음: "
+
+
+def _no_capture_reason(v: dict) -> str:
+    """캡처 0장인 완료 행의 까닭. 문구를 적기 전(2026-12-31 이전) 행은 남아 있는 기록만큼만 안다."""
+    reason = v.get("reason") or ""
+    if reason.startswith(db.NO_CAPTURE):
+        return reason[len(db.NO_CAPTURE):]
+    if "멤버십" in reason:
+        return "영상 비공개 전환"
+    if "(포기)" in reason or "캡처 재시도 불가" in reason:
+        return "판정 실패"
+    return "" if v.get("capture_on") else "설정 제외"
+
+
 def _annotate_result(conn, v: dict, excluded: set) -> None:
     """최근 처리 행: 끝난 시각, 실제로 만든 캡처 장수, 이력의 최종 증류 여부(이력 필터와 같은 규칙)."""
     v["finished_at"] = v.get("updated_at") or ""
@@ -309,6 +346,8 @@ def _annotate_result(conn, v: dict, excluded: set) -> None:
         v["frames"] = len([f for f in os.listdir(frames_dir) if f.endswith(".jpg")]) if frames_dir else 0
     except OSError:
         v["frames"] = 0
+    if not v["frames"]:
+        v["no_capture"] = db._no_capture_reason(v)
 
 
 def queue_move(qid: int, direction: str) -> bool:

@@ -548,14 +548,18 @@
     if (el) el.classList.remove('on');
     try { (undo ? u.onUndo : u.onCommit)?.(); } catch (e) { console.error(e); }
   }
-  function undoToast(msg, { onUndo, onCommit, ms = UNDO_MS } = {}) {
+  /** raise: 요약 창의 하단 버튼 줄을 가리지 않게 위로 띄운다. */
+  function undoToast(msg, { onUndo, onCommit, ms = UNDO_MS, label = '되돌리기', raise = false } = {}) {
     if (typeof document === 'undefined' || !document.body) { onCommit?.(); return; }
     _finishUndo(false);
     const el = _undoEl();
     el.querySelector('span').textContent = msg;
+    el.querySelector('button').textContent = label;
+    el.style.bottom = raise ? '80px' : '';
     _undo = { onUndo, onCommit, timer: setTimeout(() => _finishUndo(false), ms) };
     void el.offsetWidth;   // 처음 만든 직후에도 등장 전환이 보이게(rAF는 백그라운드 탭에서 멈춘다)
     el.classList.add('on');
+    return _undo;
   }
   if (typeof window !== 'undefined') {
     // 떠나거나 앱을 내리면 대기 중인 삭제를 확정한다(apiDeleteItem은 keepalive라 페이지가 닫혀도 전송된다).
@@ -592,6 +596,9 @@
     let el = document.getElementById('ys-toast');
     if (!el) { el = document.createElement('div'); el.id = 'ys-toast'; document.body.appendChild(el); }
     el.textContent = msg;
+    // 되돌리기·이어 읽기 알림이 떠 있으면 그 위로 — 겹치면 둘 다 못 읽는다
+    const other = _undo && document.getElementById('ys-undo-toast');
+    el.style.bottom = other ? parseFloat(getComputedStyle(other).bottom) + other.offsetHeight + 8 + 'px' : '';
     el.classList.add('on');
     clearTimeout(el._t);
     el._t = setTimeout(() => el.classList.remove('on'), 2200);
@@ -652,7 +659,7 @@
       document.removeEventListener('keydown', onKey, true);
       document.removeEventListener('pointerdown', onOut, true);
     }
-    function onKey(e) { if (e.key === 'Escape') { close(); anchorEl && anchorEl.focus(); } }
+    function onKey(e) { if (e.key === 'Escape') { e.stopPropagation(); close(); anchorEl && anchorEl.focus(); } }
     function onOut(e) { if (!menu.contains(e.target) && e.target !== anchorEl) close(); }
 
     document.body.appendChild(menu);
@@ -1145,20 +1152,23 @@
       btn.title = '이 소제목 구간을 직접 편집';
       btn.setAttribute('aria-label', '구간 편집');
       btn.textContent = '\u270E 구간 수정';
-      btn.onclick = () => openEditor(heading, section, btn);
+      btn.onclick = () => openEditor(heading, section, btn, i);
       const host = heading.closest('.sum-topic-section');
       if (host) { host._secEditBtn = btn; _placeSectionEditBtn(host); }
       else heading.appendChild(btn);
+      const draft = drafts.get(itemId, 'sec', i);
+      if (draft && draft.base === section.text) openEditor(heading, section, btn, i, draft.body);
     });
 
-    function openEditor(heading, section, btn) {
+    function openEditor(heading, section, btn, index, draftBody) {
       const host = heading.closest('.sum-topic-section') || heading.parentElement;
       if (host.querySelector('.sec-edit-box')) return;
       btn.disabled = true;
       const box = document.createElement('div');
       box.className = 'sec-edit-box';
       const ta = document.createElement('textarea');
-      ta.value = section.text;
+      ta.value = draftBody ?? section.text;
+      ta.oninput = () => drafts.set(itemId, 'sec', index, ta.value === section.text ? null : { base: section.text, body: ta.value });
       ta.spellcheck = false;
       ta.setAttribute('aria-label', '구간 마크다운');
       const bar = document.createElement('div');
@@ -1176,9 +1186,10 @@
       if (memo) memo.before(box); else heading.after(box);
       // 내용에 맞춰 높이를 잡되 화면을 넘기지 않는다.
       ta.style.height = Math.min(Math.max(ta.scrollHeight + 8, 160), 520) + 'px';
-      ta.focus();
+      if (draftBody === undefined) ta.focus();
+      else status.textContent = '작성 중이던 내용';
 
-      const close = () => { box.remove(); btn.disabled = false; };
+      const close = () => { drafts.set(itemId, 'sec', index, null); box.remove(); btn.disabled = false; };
       cancel.onclick = close;
       save.onclick = async () => {
         const body = ta.value;
@@ -1202,6 +1213,21 @@
       };
     }
   }
+
+  /* 저장하지 않은 메모·구간 수정 글(2026-12-31) — 보기 전환·팝업 닫기·새로고침 뒤에도 편집창이 그대로 열린다.
+     이 탭에만 남기고(sessionStorage) 저장하거나 취소하면 지운다. */
+  const drafts = {
+    _key: (itemId, kind, key) => `ytDraft|${itemId}|${kind}|${key}`,
+    get(itemId, kind, key) {
+      try { return JSON.parse(sessionStorage.getItem(this._key(itemId, kind, key)) || 'null'); } catch (e) { return null; }
+    },
+    set(itemId, kind, key, value) {
+      try {
+        const k = this._key(itemId, kind, key);
+        if (value === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, JSON.stringify(value));
+      } catch (e) { /* 저장소를 못 쓰면 지금 화면에만 남는다 */ }
+    },
+  };
 
   const _memoState = new Map();
   function setSummaryNotes(itemId, notes) { _memoState.set(String(itemId), notes || {}); }
@@ -1230,18 +1256,21 @@
         edit.type = 'button'; edit.textContent = body ? '메모 편집' : '+ 내 의견 메모';
         box.appendChild(edit);
         _placeSectionEditBtn(section);                     // 구간 수정 버튼은 메모 버튼 옆
-        edit.onclick = () => {
+        edit.onclick = () => openMemo();
+      };
+      const openMemo = (draft) => {
           box.classList.remove('empty');
           box.replaceChildren();                           // 메모 편집 중엔 구간 수정 버튼도 숨긴다
           const input = document.createElement('textarea');
-          input.value = notes[key] || ''; input.maxLength = 10000; input.rows = 4;
+          input.value = draft ?? (notes[key] || ''); input.maxLength = 10000; input.rows = 4;
+          input.oninput = () => drafts.set(itemId, 'memo', key, input.value === (notes[key] || '') ? null : input.value);
           input.placeholder = '이 내용에 대한 생각을 기록하세요. 저장한 메모는 블로그 발행에도 포함됩니다.';
           input.setAttribute('aria-label', '나의 의견 메모');
           const save = document.createElement('button'); save.type = 'button'; save.textContent = '저장';
           const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = '취소';
           const status = document.createElement('span'); status.setAttribute('role', 'status');
           box.append(input, save, cancel, status);
-          cancel.onclick = show;
+          cancel.onclick = () => { drafts.set(itemId, 'memo', key, null); show(); };
           save.onclick = async () => {
             save.disabled = cancel.disabled = true; status.textContent = '저장 중…';
             try {
@@ -1250,6 +1279,7 @@
               const d = await r.json();
               if (!r.ok || d.error) throw new Error(d.error || '저장 실패');
               notes[key] = d.body; _memoState.set(String(itemId), notes);
+              drafts.set(itemId, 'memo', key, null);
               // 메모도 블로그 본문에 실린다 — 발행 버튼이 곧바로 '수정 가능'으로 바뀌도록
               // 서버가 준 최신 상태를 알린다(데스크톱·모바일이 각자 버튼을 갱신).
               if (d.blog) document.dispatchEvent(
@@ -1257,10 +1287,12 @@
               show();
             } catch (e) { status.textContent = e.message; save.disabled = cancel.disabled = false; }
           };
-          input.focus();
-        };
+          if (draft === undefined) input.focus();
+          else status.textContent = '작성 중이던 메모';
       };
       section.appendChild(box); show();
+      const draft = drafts.get(itemId, 'memo', key);
+      if (typeof draft === 'string') openMemo(draft);
     });
   }
   function setupStickySummarySections(rootEl) {
@@ -1462,10 +1494,239 @@
     const head = when ? `<span class="q-when">${st} ${escapeHtml(when)}</span>` : '';
     if (v.status !== 'done') return head;
     let cap;
-    if (v.capture_on === false) cap = `<span class="${cls} off" title="캡처 제외로 처리">✕ 캡처</span>`;
-    else if (v.frames > 0) cap = `<span class="${cls} on" title="요약에 실린 캡처 이미지 수">✓ 캡처 ${v.frames}장</span>`;
-    else cap = `<span class="${cls} none" title="캡처가 없다(재시도 대기 중이거나 쓸 만한 장면이 없었다)">캡처 없음</span>`;
+    if (v.frames > 0) cap = `<span class="${cls} on" title="요약에 실린 캡처 이미지 수">✓ 캡처 ${v.frames}장</span>`;
+    else cap = `<span class="${cls} none">캡처 없음${v.no_capture ? ' · ' + escapeHtml(v.no_capture) : ''}</span>`;
     return head + cap + queueFlag('distill', v, { cls });
+  }
+
+  /* ── 큐 행의 상태·까닭·제목(2026-12-31) — 서버가 단계(phase)·까닭(why)·예정 시각(eta)·이력 번호(item_id)를 준다 ── */
+  const _QUEUE_STATUS = { processing: '처리 중', pending: '대기', kf_retry: '캡처 재시도', deferred: '재시도 예약', done: '완료', failed: '실패' };
+  const _QUEUE_PHASE = { transcribe: '전사 중', summary: '요약 중', capture: '캡처 중' };
+  function queueStatus(v) {
+    return (v.status === 'processing' && _QUEUE_PHASE[v.phase]) || _QUEUE_STATUS[v.status] || v.status;
+  }
+  function _queueTime(epoch) {
+    const d = new Date(epoch * 1000), p = n => String(n).padStart(2, '0');
+    const day = d.toDateString() === new Date().toDateString() ? '' : `${p(d.getMonth() + 1)}-${p(d.getDate())} `;
+    return `${day}${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+  /** 제목 아래 한 줄: '모델 사용량 한도 · 16:40 재시도' · '12:30부터' · '시도 2' */
+  function queueNote(v) {
+    const bits = [];
+    if (v.why) bits.push(v.why);
+    let at = v.eta;
+    if (!at && v.next_retry_at) at = new Date(v.next_retry_at.replace(' ', 'T')).getTime() / 1000;
+    if (at && ['pending', 'kf_retry', 'deferred'].includes(v.status)) bits.push(`${_queueTime(at)} ${v.why ? '재시도' : '시작 예정'}`);
+    if (v.start_sec) bits.push(`${hms(v.start_sec)}부터`);
+    if (v.attempt_count > 1) bits.push(`시도 ${v.attempt_count}`);
+    return bits.join(' · ');
+  }
+  /** 요약이 있는 영상의 제목은 눌러서 연다(각 화면의 openQueuedSummary). */
+  function queueTitle(v) {
+    const t = escapeHtml(v.title || v.yt_id);
+    return v.item_id
+      ? `<button type="button" class="q-open" title="요약 열기" data-title="${t}" onclick="openQueuedSummary(${Number(v.item_id)}, this.dataset.title)">${t}</button>` : t;
+  }
+  /* 큐 버튼의 대기 건수 — [data-queue-badge] 자리에 숫자만. 0이면 비운다. */
+  const queueBadge = {
+    set(n) { document.querySelectorAll('[data-queue-badge]').forEach(el => { el.textContent = n ? String(n) : ''; }); },
+    async refresh() {
+      if (document.hidden) return;
+      try { this.set((await (await fetch('/queue/count', { cache: 'no-store' })).json()).waiting); } catch (e) { /* 다음 주기에 다시 */ }
+    },
+    start() {
+      this.refresh();
+      setInterval(() => this.refresh(), 60000);
+      document.addEventListener('visibilitychange', () => this.refresh());
+    },
+  };
+
+  /* ── 목록 검색(2026-12-31) — 제목·채널은 받아 둔 목록에서 바로, 요약·전사·메모는 서버가 찾은 번호와 문장 일부로 ── */
+  const SEARCH_SCOPES = [['title', '제목·채널'], ['summary', '요약 본문'], ['transcript', '전체 전사'], ['notes', '내 메모']];
+  const itemSearch = {
+    q: '', scope: 'title', hits: null, _ctl: null,
+    fillSelect(sel, scope) {
+      sel.innerHTML = SEARCH_SCOPES.map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
+      sel.value = SEARCH_SCOPES.some(s => s[0] === scope) ? scope : 'title';
+    },
+    /** 조건을 바꾸고 결과가 갖춰지면 done()을 부른다. 서버를 기다리는 동안은 앞 결과가 그대로 보인다. */
+    async run(q, scope, done, { force = false } = {}) {
+      q = q.trim().toLowerCase();
+      if (!force && q === this.q && scope === this.scope && !this._ctl) { done(); return; }
+      if (this._ctl) { this._ctl.abort(); this._ctl = null; }
+      if (scope === 'title' || !q || /^#\d+$/.test(q)) { Object.assign(this, { q, scope, hits: null }); done(); return; }
+      const ctl = this._ctl = new AbortController();
+      try {
+        const r = await fetch(`/history/search?scope=${scope}&q=${encodeURIComponent(q)}`, { signal: ctl.signal });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error || '검색 실패');
+        if (this._ctl !== ctl) return;
+        this._ctl = null;
+        Object.assign(this, { q, scope, hits: d.hits || {} });
+      } catch (e) {
+        if (this._ctl !== ctl) return;           // 다음 검색이 이미 시작됐다
+        this._ctl = null;
+        _ysToast('검색하지 못했습니다 — 잠시 뒤 다시 시도하세요');
+        return;
+      }
+      done();
+    },
+    matches(item) {
+      if (!this.q) return true;
+      const id = /^#(\d+)$/.exec(this.q);
+      if (id) return item.item_id === Number(id[1]);
+      if (this.hits) return item.item_id in this.hits;
+      return [item.title, item.title_ko, item.uploader].some(t => (t || '').toLowerCase().includes(this.q));
+    },
+    words() { return this.hits ? this.q.split(/\s+/).filter(Boolean) : []; },
+    /** 카드에 보일 일치 문장(단어 강조). 본문 검색이 아니면 빈 글. */
+    snippet(item) {
+      const text = this.hits && this.hits[item.item_id];
+      if (!text) return '';
+      const re = _wordsRe(this.words());
+      return `<div class="hist-card-hit">${text.split(re).map((t, i) => i % 2 ? `<mark class="ys-hit">${escapeHtml(t)}</mark>` : escapeHtml(t)).join('')}</div>`;
+    },
+  };
+  /** 켜진 조건을 하나씩 끌 수 있는 칩으로 — list: [[조건 이름, 글자], …], 누르면 onOff(조건 이름) */
+  function filterChips(el, list, onOff) {
+    el.innerHTML = list.map(([k, label]) =>
+      `<button type="button" class="filter-chip" data-filter="${k}" title="이 조건 끄기" aria-label="${escapeHtml(label)} 필터 끄기"><span>${escapeHtml(label)}</span><b aria-hidden="true">✕</b></button>`).join('');
+    el.hidden = !list.length;
+    el.onclick = e => { const b = e.target.closest('.filter-chip'); if (b) onOff(b.dataset.filter); };
+  }
+  function _wordsRe(words) {
+    return new RegExp('(' + [...words].sort((a, b) => b.length - a.length).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'gi');
+  }
+  /** 화면에 그린 글에서 단어를 강조한다(화면 전용 — 복사·블로그·파일은 원문 md를 쓴다). 반환: 강조한 요소들. */
+  function markWords(root, words) {
+    const done = root.querySelectorAll('mark.ys-hit');
+    if (done.length || !words.length) return [...done];
+    const re = _wordsRe(words), hits = [], nodes = [];
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode: n => n.parentElement.closest('.sum-head-sticky, button, textarea, .katex, .kf-time, .kf-strip')
+        ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+    while (walk.nextNode()) nodes.push(walk.currentNode);
+    for (const n of nodes) {
+      const parts = n.data.split(re);
+      if (parts.length < 2) continue;
+      n.replaceWith(...parts.map((t, i) => {
+        if (i % 2 === 0) return document.createTextNode(t);
+        const m = document.createElement('mark');
+        m.className = 'ys-hit'; m.textContent = t; hits.push(m);
+        return m;
+      }));
+    }
+    return hits;
+  }
+
+  /* ── 읽던 자리(2026-12-31) — 소제목과 그 안의 몇 번째 문단인지로 적는다. 캡처가 빠지는 몰입형에서도,
+     글자 크기를 바꿔도 같은 글로 돌아온다. 기기마다 따로 기억하고(localStorage ytReadPlace) 읽음 처리하면 지운다. ── */
+  const _PLACE_KEY = 'ytReadPlace', _PLACE_MAX = 300;
+  function _placeBlocks(section) {
+    return [...section.querySelectorAll('p, li, tr, pre, blockquote')]
+      .filter(el => !el.closest('.summary-memo, .kf-strip, .sec-edit-box') && el.getClientRects().length);
+  }
+  function _placeLine(scroller) {               // 고정 제목 바로 아래 — 글이 보이기 시작하는 높이
+    const head = scroller.querySelector(':scope > .sum-head-sticky');
+    return scroller.getBoundingClientRect().top + (head ? head.offsetHeight : 0) + 8;
+  }
+  const readPlace = {
+    _timer: 0, _pending: null, _toast: null,
+    /** 지금 자리. 첫 소제목 앞이면 null, 요약이 아직 없으면 undefined. */
+    get(scroller) {
+      const keys = summarySectionKeys(scroller);
+      if (!keys.length) return undefined;
+      const line = _placeLine(scroller);
+      if (keys[0][0].closest('.sum-topic-section').getBoundingClientRect().top > line) return null;
+      const [h3, key] = keys.find(([h]) => h.closest('.sum-topic-section').getBoundingClientRect().bottom > line) || keys[keys.length - 1];
+      const blocks = _placeBlocks(h3.closest('.sum-topic-section'));
+      const n = blocks.findIndex(b => b.getBoundingClientRect().bottom > line + h3.offsetHeight);
+      const el = n >= 0 ? blocks[n] : h3.closest('.sum-topic-section');
+      const r = el.getBoundingClientRect();
+      return { key, n, off: Math.round(Math.max(0, r.top - line)), part: r.top < line ? +((line - r.top) / r.height).toFixed(3) : 0 };
+    },
+    restore(scroller, place) {
+      if (!place) return false;
+      const hit = summarySectionKeys(scroller).find(([, key]) => key === place.key);
+      if (!hit) return false;
+      const section = hit[0].closest('.sum-topic-section');
+      const el = (place.n >= 0 && _placeBlocks(section)[place.n]) || section;
+      const r = el.getBoundingClientRect();
+      scroller.scrollTop += r.top + place.part * r.height - place.off - _placeLine(scroller);
+      return true;
+    },
+    _all() { try { return JSON.parse(localStorage.getItem(_PLACE_KEY) || '{}') || {}; } catch (e) { return {}; } },
+    _write(all) {
+      const ids = Object.keys(all);
+      if (ids.length > _PLACE_MAX) ids.sort((a, b) => all[a].at - all[b].at).slice(0, ids.length - _PLACE_MAX).forEach(id => delete all[id]);
+      try { localStorage.setItem(_PLACE_KEY, JSON.stringify(all)); } catch (e) { /* 저장 불가 — 이어 읽기만 빠진다 */ }
+    },
+    saved(itemId) { return this._all()[itemId] || null; },
+    /** 스크롤할 때 부른다 — 멈추고 0.4초 뒤에 적는다. */
+    track(scroller, itemId) {
+      this._pending = { scroller, itemId };
+      clearTimeout(this._timer);
+      this._timer = setTimeout(() => this.flush(), 400);
+    },
+    flush() {
+      clearTimeout(this._timer);
+      const p = this._pending;
+      this._pending = null;
+      if (!p || p.scroller.dataset.noteItem !== String(p.itemId) || !p.scroller.getClientRects().length) return;
+      const place = this.get(p.scroller);
+      if (place === undefined) return;
+      const all = this._all();
+      if (place) all[p.itemId] = { ...place, at: Date.now() };
+      else if (all[p.itemId]) delete all[p.itemId];
+      else return;
+      this._write(all);
+    },
+    /** 요약 창을 닫거나 다른 것을 열 때 — 마지막 자리를 적고 이어 읽기 알림을 거둔다. */
+    leave() {
+      this.flush();
+      if (this._toast && this._toast === _undo) _finishUndo(false);
+      this._toast = null;
+    },
+    clear(itemId) {
+      clearTimeout(this._timer);
+      this._pending = null;
+      const all = this._all();
+      if (all[itemId]) { delete all[itemId]; this._write(all); }
+    },
+  };
+  if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('pagehide', () => readPlace.flush());
+
+  /** 요약을 연 직후 첫 자리 — 본문 검색으로 왔으면 찾은 단어로, 아니면 읽던 자리로. */
+  function landSummary(scroller, itemId) {
+    const words = itemSearch.words();
+    const hits = markWords(scroller, words);
+    if (words.length) {
+      const own = el => !!el.closest('.summary-memo') === (itemSearch.scope === 'notes');
+      const first = hits.find(el => own(el) && !el.closest('.ys-tldr')) || hits.find(own) || hits[0];
+      if (!first) {
+        if (itemSearch.scope === 'transcript') _ysToast('요약에는 없는 말입니다 — 카드 ⋯ 메뉴의 전사 보기에서 찾을 수 있습니다');
+        return;
+      }
+      const card = first.closest('details');
+      if (card) card.open = true;
+      scroller.scrollTop += first.getBoundingClientRect().top - scroller.getBoundingClientRect().top - scroller.clientHeight * 0.35;
+      return;
+    }
+    if (readPlace.restore(scroller, readPlace.saved(itemId))) {
+      readPlace._toast = undoToast('읽던 곳부터 이어서 봅니다', { label: '처음부터', ms: 4000, raise: true, onUndo: () => { scroller.scrollTop = 0; } });
+    }
+  }
+  /** 전사 원문 — 전사 검색 중이면 찾은 말을 강조하고 첫 자리로 간다. */
+  function showTranscript(el, text) {
+    el.textContent = text;
+    el.scrollTop = 0;
+    const first = markWords(el, itemSearch.words())[0];
+    if (first) el.scrollTop += first.getBoundingClientRect().top - el.getBoundingClientRect().top - el.clientHeight * 0.35;
+  }
+  /** 읽기 진행바 — 폭 대신 transform이라 스크롤할 때마다 배치를 다시 계산하지 않는다. */
+  function paintProgress(bar, scroller) {
+    const max = scroller ? scroller.scrollHeight - scroller.clientHeight : 0;
+    bar.style.transform = `scaleX(${max > 4 ? Math.min(1, scroller.scrollTop / max) : 0})`;
   }
 
   /* ── 영상 모음 필터(2026-11-22 사용자 지시 — 채널 팝업의 '영상 모음' 탭) — PC·폰 공용 ──
@@ -1588,6 +1849,7 @@
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ..._historyRef(ref, 'txt_path'), is_read: isRead }),
     });
+    if (r.ok && isRead) readPlace.clear(ref);
     return r.ok ? r.json() : null;
   }
 
@@ -1629,14 +1891,19 @@
     return r.json();
   }
 
-  async function apiSummaryContent(ref) {
+  /** signal: 다른 영상을 열면 취소한다. 늦게 온 응답은 AbortError로 끝나 인물 목록도 건드리지 않는다. */
+  async function apiSummaryContent(ref, { signal } = {}) {
     const r = await fetch('/summary/content', {
-      method: 'POST',
+      method: 'POST', signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(_historyRef(ref, 'path')),
     });
     const d = await r.json();
-    _people = Array.isArray(d && d.people) ? d.people : [];   // 인명 소개 토스트용(decoratePeople)
+    if (signal) {
+      signal.throwIfAborted();
+      _people = Array.isArray(d && d.people) ? d.people : [];   // 인명 소개 토스트용(decoratePeople)
+      _videoId = ytVideoId(d && d.webpage_url);                  // 캡처 확대 창의 '그 시점 보기'용
+    }
     return d;
   }
 
@@ -1644,7 +1911,7 @@
      서버(name_fix)가 확인한 인물의 이 요약 속 표기(forms)를 찾아 **글 전체에서 첫 등장 한 번만**
      점선 밑줄로 표시하고, 누르면 그 낱말 바로 곁에 어두운 소개 창을 띄운다. 창의 '제외'는 그 인물을
      yt·td 인명 소개에서 모두 뺀다(각주 제외와 같은 방식, 되돌리기 가능). 소개는 서버 캐시에서 온다. */
-  let _people = [];
+  let _people = [], _videoId = '';
   // 제목(h1·메타정보 표의 제목 칸)은 인명 링크 대상이 아니다(2026-10-15 사용자 지시) — 메타정보 표는 통째로 건너뛴다.
   // 제목 머리 영역(원제 병기 .sum-title-orig·업로더 칩 줄 .ys-meta)도 건너뛴다(2026-10-31 사용자 지시) — 여기서 첫 등장을
   // 가져가면 본문의 같은 인명에는 소개가 안 붙었다(Robert Caro·Mustafa Suleyman·Daniela Amodei).
@@ -2443,7 +2710,7 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
      60분 이상 영상은 Gemini 무료 칸을 건너뛴다(서버 yt_asr.plan). */
   const _mm = {
     slots: [], nextIndex: 0, limits: { min: 1, max: 5 },
-    options: [], notes: [], status: '',
+    options: [], notes: [], path: [], status: '',
     efforts: [],
     // 인명 확인 — 빈 문자열 = 기본값(name_resolver.default_choice, 예: Haiku 5.5)
     name: { detect: { model: '', effort: '' }, lookup: { model: '', effort: '' } },
@@ -2460,6 +2727,7 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
     if (d.model_options) _mm.options = d.model_options;
     if (d.reasoning_options) _mm.efforts = d.reasoning_options;
     if (d.model_notes) _mm.notes = d.model_notes;
+    if (d.model_path) _mm.path = d.model_path;
     if (Array.isArray(d.name_model_options)) _mm.nameOptions = d.name_model_options;
     if (d.name_model_default) _mm.nameDefault = d.name_model_default;
     if (Array.isArray(d.transcribe_slots)) _mm.tr.slots = d.transcribe_slots.slice();
@@ -2475,7 +2743,7 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
   function mmFields(d) {
     const out = {};
     ['summary_slots', 'summary_next_index', 'slot_limits',
-     'model_options', 'reasoning_options', 'model_notes',
+     'model_options', 'reasoning_options', 'model_notes', 'model_path',
      'name_model_options', 'name_model_default', 'name_detect_model', 'name_detect_effort',
      'name_lookup_model', 'name_lookup_effort',
      'transcribe_slots', 'transcribe_options', 'transcribe_limits', 'transcribe_free_max_min']
@@ -2543,6 +2811,18 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
       + `</section>`;
   }
 
+  /** 맨 위 '다음 영상 처리 경로' — 지금 설정에서 실제로 부를 모델을 순서대로(서버 model_path). */
+  function mmPathBlock() {
+    return `<section class="msel-block mm-path"><div class="msel-head"><strong>다음 영상 처리 경로</strong></div><dl>`
+      + _mm.path.map(p => `<div><dt>${escapeHtml(p.label)}</dt><dd>${p.steps.map(escapeHtml).join(' <i>→</i> ')}</dd></div>`).join('')
+      + `</dl></section>`;
+  }
+  /** 예외 규칙 — 접어 두고 필요할 때 편다. */
+  function mmNotesBlock() {
+    return _mm.notes.length ? `<details class="mm-notes"><summary>예외 규칙 ${_mm.notes.length}개</summary><ul>`
+      + _mm.notes.map(n => `<li><b>${escapeHtml(n.rule)}</b> ${escapeHtml(n.detail)}</li>`).join('') + `</ul></details>` : '';
+  }
+
   function mmRender() {
     const MS = global.ModelSelector;
     if (!_mm.root || !MS) return;
@@ -2550,7 +2830,7 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
       slots: _mm.slots, nextIndex: _mm.nextIndex, limits: _mm.limits,
       versions: _mm.options, efforts: _mm.efforts,
       hint: '영상마다 시작 슬롯을 한 칸씩 넘기고, 실패하면 다음 슬롯이 받는다. 같은 모델을 여러 슬롯에 두면 그만큼 자주 먼저 쓰인다(실패 폴백에서는 같은 모델을 다시 부르지 않는다).',
-      status: _mm.status, notes: _mm.notes, extra: mmTranscribeBlock() + mmNameBlock(),
+      status: _mm.status, extra: mmTranscribeBlock() + mmNameBlock() + mmNotesBlock(),
     }, {
       onSlotModel(i, value) {
         mmSave(() => { const option = _mm.options.find(o => o.value === value);
@@ -2575,6 +2855,7 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
         mmSave(() => { _mm.slots.splice(i, 1); });
       },
     });
+    if (_mm.path.length) _mm.root.querySelector('.msel').insertAdjacentHTML('afterbegin', mmPathBlock());
     _mm.root.querySelectorAll('select[data-msel="slot-model"]').forEach(select => {
       const current = _mm.slots[Number(select.dataset.index)].model;
       const choices = _mm.options;
@@ -2877,6 +3158,19 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
     collections,
     queueFlag,
     queueResult,
+    queueStatus,
+    queueNote,
+    queueTitle,
+    queueBadge,
+    SEARCH_SCOPES,
+    itemSearch,
+    filterChips,
+    readPlace,
+    markWords,
+    landSummary,
+    showTranscript,
+    paintProgress,
+    toast: _ysToast,
     fmtDateShort,
     fmtClock,
     cardTitles,
@@ -2950,7 +3244,7 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
 a.ys-chip-link{color:var(--highlight,#2563eb);border-color:color-mix(in oklab,var(--highlight,#2563eb) 38%,transparent);background:var(--highlight-soft,rgba(99,102,241,.08));text-decoration:none;font-weight:600;transition:filter .15s;}
 a.ys-chip-link:hover{filter:brightness(1.12);text-decoration:none;}
 /* ── 한눈 요약 callout ── 소제목(h3: 왼쪽 막대+그라데이션 띠)과 다른 모양 — 사방 테두리 카드, 채운 배지, 번호 요점 */
-.ys-tldr{position:relative;margin:1.2rem 0 1.7rem;padding:.7rem .9rem;background:var(--surface2,#f6f3ec);border:1px solid var(--border,#e5e5e5);border-radius:8px;}
+.ys-tldr{position:relative;margin:1.2rem 0 .8rem;padding:.7rem .9rem;background:var(--surface2,#f6f3ec);border:1px solid var(--border,#e5e5e5);border-radius:8px;}
 .ys-tldr-label{list-style:none;cursor:pointer;user-select:none;display:flex;align-items:center;gap:.55rem;}
 .ys-tldr-label::-webkit-details-marker{display:none;}
 .ys-tldr-badge{display:inline-flex;align-items:center;font-size:.72rem;font-weight:700;letter-spacing:.04em;line-height:1;color:#fff;background:var(--highlight,#2563eb);border-radius:999px;padding:.32rem .7rem;}
@@ -2982,6 +3276,9 @@ a.ys-chip-link:hover{filter:brightness(1.12);text-decoration:none;}
 .ys-lb-cap{position:fixed;bottom:3rem;left:50%;transform:translateX(-50%);max-width:80vw;text-align:center;color:rgba(255,255,255,.92);font-size:13.5px;line-height:1.5;background:rgba(0,0,0,.5);padding:.4rem .85rem;border-radius: 2px;}
 .ys-lb-cap:empty{display:none;}
 .ys-lb-cap b{color:#9db4ff;font-family:ui-monospace,monospace;margin-right:.4rem;}
+.ys-lb-jump{position:fixed;top:1.1rem;left:50%;transform:translateX(-50%);display:inline-flex;align-items:center;gap:.4rem;padding:.45rem .9rem;border-radius:999px;background:rgba(0,0,0,.6);border:1px solid rgba(255,255,255,.28);color:#fff;font-size:13px;text-decoration:none;white-space:nowrap;}
+.ys-lb-jump:hover{background:rgba(255,255,255,.16);}
+.ys-lb-jump[hidden]{display:none;}
 .kf-ico{display:none;}  /* 좌측 강조 바가 마커 역할 — 글리프 중복 제거 */
 /* 인명 소개(어두운 소개 창, 누른 낱말 곁) */
 .person-name{cursor:pointer;text-decoration:underline dotted;text-decoration-color:var(--muted,#999);text-underline-offset:3px;}
@@ -3027,6 +3324,7 @@ a.ys-chip-link:hover{filter:brightness(1.12);text-decoration:none;}
 /* 요약 소제목(h3) 리본: 좌측 강조 바 + 틴트. flex로 두지 않는다 — 제목 안의 인명·굵게·코드가 각각 칸이 되어
    문장이 벌어지고 칸마다 따로 줄바꿈된다(2026-12-31). */
 .sum-md h3,.md-body h3,.markdown h3{display:block;background:linear-gradient(90deg,var(--highlight-soft,rgba(99,102,241,.1)),transparent 88%);border-left:3px solid var(--highlight,var(--accent,#6366f1));padding:.5rem .8rem;border-radius: 2px;margin:1.7rem 0 .75rem;}
+.ys-tldr + .sum-topic-section > h3{margin-top:.5rem;}   /* 한눈 요약 카드 바로 아래 첫 소제목 — 카드 여백과 겹쳐 벌어지지 않게 */
 /* 뷰어에서 JS가 h3별로 만든 경계 안에서만 소제목을 고정한다. */
 .sum-topic-section{display:flow-root;min-width:0;}
 .sum-topic-section>h3{position:sticky;top:calc(var(--sum-topic-sticky-top,0px) + 8px);z-index:5;background:linear-gradient(90deg,var(--highlight-soft,rgba(99,102,241,.1)),transparent 88%),var(--sum-topic-sticky-bg,var(--surface,#fff));box-shadow:0 -8px 0 var(--sum-topic-sticky-bg,var(--surface,#fff)),0 8px 10px -12px rgba(0,0,0,.45);transition:opacity .15s ease;}
@@ -3078,7 +3376,7 @@ h3 > .sec-edit-btn{float:right;padding:0 .42em;border:0;border-radius:5px;backgr
 .sum-md .term-note strong,.md-body .term-note strong,.markdown .term-note strong{color:inherit;}
 .term-note .term-note-word{cursor:pointer;border-radius:3px;transition:color .12s,background .12s;}
 .term-note .term-note-word:hover,.term-note .term-note-word:focus-visible{color:#c0392b!important;text-decoration:line-through;outline:none;}
-#ys-toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#222;color:#fff;padding:.5rem .95rem;border-radius:6px;font-size:.85rem;z-index:99999;opacity:0;transition:opacity .2s;pointer-events:none;max-width:88vw;}
+#ys-toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#222;color:#fff;padding:.5rem .95rem;border-radius:6px;font-size:.85rem;z-index:99999;opacity:0;transition:opacity .2s;pointer-events:none;width:max-content;max-width:88vw;box-sizing:border-box;}
 #ys-toast.on{opacity:.93;}`;
     const st = document.createElement("style");
     st.id = "ys-kf-style"; st.textContent = css;
@@ -3089,6 +3387,7 @@ h3 > .sec-edit-btn{float:right;padding:0 .42em;border:0;border-radius:5px;backgr
     lb.innerHTML = '<div class="ys-lb-viewport"><div class="ys-lb-track"></div></div>'
                  + '<button class="ys-lb-nav ys-lb-prev" aria-label="이전">‹</button>'
                  + '<button class="ys-lb-nav ys-lb-next" aria-label="다음">›</button>'
+                 + '<a class="ys-lb-jump" target="_blank" rel="noopener noreferrer" hidden></a>'
                  + '<div class="ys-lb-cap"></div>'
                  + '<span class="ys-lb-count"></span>';
     document.body.appendChild(lb);
@@ -3098,6 +3397,7 @@ h3 > .sec-edit-btn{float:right;padding:0 .42em;border:0;border-radius:5px;backgr
     const lbNext = lb.querySelector(".ys-lb-next");
     const lbCount = lb.querySelector(".ys-lb-count");
     const lbCap = lb.querySelector(".ys-lb-cap");
+    const lbJump = lb.querySelector(".ys-lb-jump");
     let lbList = [], lbCaps = [], lbIdx = 0;   // 현재 섹션 이미지 src·캡션 목록 + 인덱스
 
     function _lbBuild() {                       // 현재 섹션 이미지로 슬라이드 트랙 구성
@@ -3115,6 +3415,12 @@ h3 > .sec-edit-btn{float:right;padding:0 .42em;border:0;border-radius:5px;backgr
       lbIdx = Math.max(0, Math.min(i, lbList.length - 1));   // 클램프(순환 안 함)
       _lbPos(instant);
       lbCap.innerHTML = lbCaps[lbIdx] || "";   // 이미지 하단 캡션(넘버링 위)
+      const at = /\/kf_(\d+)\.jpg/.exec(lbList[lbIdx]);                     // 파일 이름의 숫자 = 영상 속 초
+      lbJump.hidden = !(at && _videoId);
+      if (!lbJump.hidden) {
+        lbJump.href = `https://www.youtube.com/watch?v=${_videoId}&t=${Number(at[1])}s`;
+        lbJump.textContent = `▶ 영상 ${hms(Number(at[1]))}부터 보기`;
+      }
       const multi = lbList.length > 1;
       lbPrev.style.display = (multi && lbIdx > 0) ? "" : "none";                 // 처음이면 이전 숨김
       lbNext.style.display = (multi && lbIdx < lbList.length - 1) ? "" : "none"; // 끝이면 다음 숨김
@@ -3133,7 +3439,7 @@ h3 > .sec-edit-btn{float:right;padding:0 .42em;border:0;border-radius:5px;backgr
 
     lb.addEventListener("click", (e) => {
       if (lbSwiped) { lbSwiped = false; return; }      // 스와이프/드래그 끝에서 따라오는 click은 무시
-      if (e.target.closest(".ys-lb-cap")) return;      // 캡션 클릭은 무시
+      if (e.target.closest(".ys-lb-cap, .ys-lb-jump")) return;   // 캡션·영상 링크는 닫지 않는다
       lbClose();                                       // 그 외(배경/이미지) 탭 → 닫기(화살표는 stopPropagation)
     });
     lbPrev.addEventListener("click", (e) => { e.stopPropagation(); lbShow(lbIdx - 1); });
@@ -3275,21 +3581,25 @@ h3 > .sec-edit-btn{float:right;padding:0 .42em;border:0;border-radius:5px;backgr
   // 화면 배치는 건드리지 않고(상단 고정 영역 유지) 팝업이 열려 있는 동안 휠·터치 스크롤이 뒤 화면을 움직이지
   // 못하게 막는다. 팝업 안의 스크롤 영역은 그 방향으로 더 움직일 수 있을 때만 허용(끝에 닿으면 뒤로 안 번짐).
   let active = false, touchY = 0;
-  function canScroll(target, dy, roots) {
-    for (let el = target; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
-      const st = getComputedStyle(el);
-      if (/(auto|scroll)/.test(st.overflowY) && el.scrollHeight > el.clientHeight + 1) {
-        if (dy > 0 && el.scrollTop + el.clientHeight < el.scrollHeight - 1) return true;
-        if (dy < 0 && el.scrollTop > 0) return true;
+  // 휠은 한 번 굴릴 때 수십 번 온다 — 같은 자리에서 이어지는 동안은 스크롤 영역을 다시 찾지 않는다(스타일 계산이 부담이었다).
+  let seen = null, boxes = [], seenAt = 0;
+  function scrollBoxes(target) {
+    const now = performance.now();
+    if (target !== seen || now - seenAt > 400) {
+      seen = target; boxes = [];
+      for (let el = target; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+        if (/(auto|scroll)/.test(getComputedStyle(el).overflowY)) boxes.push(el);
+        if (el.matches(OPEN)) break;
       }
-      if (roots.includes(el)) return false;
     }
-    return false;
+    seenAt = now;
+    return boxes;
   }
   function block(e, dy) {
     if (!dy) return;
-    const roots = [...document.querySelectorAll(OPEN)];
-    if (!canScroll(e.target, dy, roots) && e.cancelable) e.preventDefault();
+    const free = scrollBoxes(e.target).some(el => dy > 0
+      ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 0);
+    if (!free && e.cancelable) e.preventDefault();
   }
   const onWheel = (e) => block(e, e.deltaY);
   const onTouchStart = (e) => { touchY = e.touches[0] ? e.touches[0].clientY : 0; };

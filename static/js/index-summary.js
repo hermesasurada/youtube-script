@@ -100,6 +100,32 @@ function _setPubBtn(url, state) {
   b.disabled = false;
 }
 
+/* 지금 보이는 본문 스크롤 영역(일반형 본문 또는 몰입형 오른쪽 글) */
+function _sumScroller() {
+  return _immersive ? document.querySelector('#sum-immersive-body .imm-text') : document.getElementById('sum-panel-body');
+}
+/* 렌더한 본문 꾸미기 — 일반형·몰입형 공통 */
+function _dressSummary(root) {
+  YS.setupStickySummarySections(root);      // 소제목은 해당 h3 섹션 안에서만 고정
+  YS.termNotesToTips(root);                 // 각주 → 용어 툴팁(화면 전용, 블로그·파일은 각주 유지)
+  YS.decoratePeople(root);                  // 인명 클릭 소개(토스트)
+  YS.attachSummaryNotes(root, _summaryItemId);
+  _attachSectionEditors(root);
+}
+function _parseSummary(root) {
+  root.innerHTML = YS.renderMarkdown(_summaryMd);
+  YS.applyTitleTranslation(root, _titleKo);   // 제목을 번역본으로, 원문은 아래 병기
+  YS.stripSummaryPopupChrome(root);           // '핵심 내용' 머리말·목차는 팝업에서 생략
+  YS.pinMetaToHead(root);                     // 메타 칩 줄도 상단 고정 영역에
+}
+let _normalMd = null;      // 일반형 본문이 그리고 있는 글 — 몰입형에서 고친 뒤 돌아오면 다시 그린다
+function _renderNormal() {
+  const body = document.getElementById('sum-panel-body');
+  _parseSummary(body);
+  _dressSummary(body);
+  _normalMd = _summaryMd;
+}
+
 /* 소제목 구간 직접 편집(✏️). 저장되면 화면을 지금 내용으로 다시 그린다. */
 function _attachSectionEditors(rootEl) {
   if (!rootEl || !_summaryItemId) return;
@@ -108,22 +134,10 @@ function _attachSectionEditors(rootEl) {
     onSaved: (content, blog) => {
       _summaryMd = content || _summaryMd;
       if (blog && _blogUrl) _setPubBtn(_blogUrl, blog);
-      const imm = document.getElementById('sum-immersive-body');
-      if (imm && !imm.hidden) { _setImmersive(true); return; }
-      const body = document.getElementById('sum-panel-body');
-      if (!body) return;
-      const top = body.scrollTop;
-      body.innerHTML = YS.renderMarkdown(_summaryMd);
-      YS.applyTitleTranslation(body, _titleKo);
-      YS.stripSummaryPopupChrome(body);
-      YS.pinMetaToHead(body);
-      YS.setupStickySummarySections(body);
-      YS.termNotesToTips(body);              // 각주 → 용어 툴팁(화면 전용, 블로그·파일은 각주 유지)
-      YS.decoratePeople(body);                 // 인명 클릭 소개(토스트)
-      YS.attachSummaryNotes(body, _summaryItemId);
-      _attachSectionEditors(body);
-      body.scrollTop = top;
-      _updateSumProgress(body);
+      const place = YS.readPlace.get(_sumScroller());
+      if (_immersive) _setImmersive(true);
+      else { _renderNormal(); YS.markWords(_sumScroller(), YS.itemSearch.words()); }
+      YS.readPlace.restore(_sumScroller(), place);
       if (typeof loadHistory === 'function') loadHistory(true);
     },
   });
@@ -141,15 +155,17 @@ async function _updateBlogPost(btn) {
   if (!await YS.askConfirm({ title: '블로그 글 수정', message: '발행된 글을 지금 요약·메모로 수정할까요? (주소는 그대로입니다)', ok: '수정' })) return;
   const label = btn && btn.querySelector('.pub-label');
   const setLbl = (t, color) => { if (label) label.textContent = t; if (btn) btn.style.color = color || ''; };
-  const { html, title } = YS.mdToBloggerHtml(_summaryMd, { translatedTitle: _titleKo, people: await YS.blogPeople(_summaryItemId) });
+  const itemId = _summaryItemId;             // 기다리는 사이 다른 영상을 열어도 처음 누른 글만 고친다
+  const { html, title } = YS.mdToBloggerHtml(_summaryMd, { translatedTitle: _titleKo, people: await YS.blogPeople(itemId) });
   if (btn) btn.disabled = true;
   setLbl('수정 중…');
   try {
     const r = await fetch('/history/publish-blog', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ item_id: _summaryItemId, mode: 'update', html, title }),
+      body: JSON.stringify({ item_id: itemId, mode: 'update', html, title }),
     });
     const d = await r.json();
+    if (itemId !== _summaryItemId) return;
     if (d && d.status === 'updated') {
       _setPubBtn(d.url || _blogUrl, d.blog);
       if (typeof loadHistory === 'function') loadHistory(true);
@@ -158,9 +174,10 @@ async function _updateBlogPost(btn) {
     setLbl(d && d.code === 'not_configured' ? '연동 미설정' : '수정 실패', 'var(--error)');
     console.warn('[blog]', d);
   } catch (e) {
+    if (itemId !== _summaryItemId) return;
     setLbl('수정 실패', 'var(--error)'); console.warn('[blog]', e);
   }
-  setTimeout(() => _setPubBtn(_blogUrl, _blogState), 2200);
+  setTimeout(() => { if (itemId === _summaryItemId) _setPubBtn(_blogUrl, _blogState); }, 2200);
 }
 
 /* 발행한 블로그 글을 지우고 '블로그 발행' 상태로 되돌린다(2026-10-19). */
@@ -168,10 +185,12 @@ async function _deleteBlogPost(btn) {
   if (!_summaryItemId || !_blogUrl) return;
   if (!await YS.askConfirm({ title: '블로그 글 삭제', message: '블로그에서 이 글을 삭제할까요? (공개된 글이 지워지고 되돌릴 수 없습니다)', ok: '삭제', danger: true })) return;
   const label = btn && btn.querySelector('.pub-label');
+  const itemId = _summaryItemId;
   if (btn) btn.disabled = true;
   if (label) label.textContent = '삭제 중…';
   try {
-    const d = await YS.apiDeleteBlog(_summaryItemId);
+    const d = await YS.apiDeleteBlog(itemId);
+    if (itemId !== _summaryItemId) return;
     if (d && d.status === 'deleted') {
       _setPubBtn('');
       if (typeof loadHistory === 'function') loadHistory(true);
@@ -181,11 +200,12 @@ async function _deleteBlogPost(btn) {
     if (btn) btn.style.color = 'var(--error)';
     console.warn('[blog]', d);
   } catch (e) {
+    if (itemId !== _summaryItemId) return;
     if (label) label.textContent = '삭제 실패';
     if (btn) btn.style.color = 'var(--error)';
     console.warn('[blog]', e);
   }
-  setTimeout(() => _setPubBtn(_blogUrl, _blogState), 2200);
+  setTimeout(() => { if (itemId === _summaryItemId) _setPubBtn(_blogUrl, _blogState); }, 2200);
 }
 
 async function publishSummaryToBlog(btn) {
@@ -204,22 +224,36 @@ async function publishSummaryToBlog(btn) {
   const label = btn && btn.querySelector('.pub-label');
   const setLbl = (t, color) => { if (label) label.textContent = t; if (btn) btn.style.color = color || ''; };
   if (!await YS.askConfirm({ title: '블로그 발행', message: '블로그스팟에 바로 발행할까요? (초안이 아니라 즉시 공개됩니다)', ok: '발행' })) return;
-  const { html, title } = YS.mdToBloggerHtml(_summaryMd, { translatedTitle: _titleKo, people: await YS.blogPeople(_summaryItemId) });
+  const itemId = _summaryItemId, titleKo = _titleKo;
+  const { html, title } = YS.mdToBloggerHtml(_summaryMd, { translatedTitle: titleKo, people: await YS.blogPeople(itemId) });
+  const settle = () => setTimeout(() => { if (itemId === _summaryItemId) _setPubBtn(''); }, 2200);
   btn.disabled = true; setLbl('발행 중…');
   try {
-    const d = await YS.apiPublishBlog(_summaryItemId, _titleKo || title, html);
+    const d = await YS.apiPublishBlog(itemId, titleKo || title, html);
+    if (itemId !== _summaryItemId) return;
     if (d && (d.status === 'ok' || d.status === 'exists')) {
       _setPubBtn(d.url, d.blog);
       if (typeof loadHistory === 'function') loadHistory(true);
     } else {
       setLbl(d && d.code === 'not_configured' ? '연동 미설정' : '발행 실패', 'var(--error)');
       console.warn('[blog]', d);
-      setTimeout(() => _setPubBtn(''), 2200);
+      settle();
     }
   } catch (e) {
+    if (itemId !== _summaryItemId) return;
     setLbl('발행 실패', 'var(--error)'); console.warn('[blog]', e);
-    setTimeout(() => _setPubBtn(''), 2200);
+    settle();
   }
+}
+
+/* 내보내기 메뉴(2026-12-31) — HTML 파일·X 아티클 복사·X 표지를 한 버튼으로 묶었다. 진행·결과는 버튼 글자로 알린다. */
+function openExportMenu(btn) {
+  if (_xcPop) { _closeXCover(); return; }
+  YS.openCardMenu(btn, [
+    { label: 'HTML 파일로 저장', onClick: () => exportSummaryHtml(btn) },
+    { label: 'X 아티클 본문 복사', onClick: () => copySummaryForX(btn) },
+    { label: 'X 표지 이미지', onClick: () => openXCover(btn) },
+  ]);
 }
 
 /* X 아티클용 복사(2026-12-14 사용자 지시) — 블로그 발행과 같은 본문을 X 아티클 편집기가 받는 서식으로 줄여
@@ -227,15 +261,14 @@ async function publishSummaryToBlog(btn) {
    클릭 직후의 복사 권한이 끊길 수 있다. */
 async function copySummaryForX(btn) {
   if (!_summaryMd) return;
-  const label = btn && btn.querySelector('.xcopy-label');
-  const orig = label ? label.textContent : '';
+  const label = btn && btn.querySelector('.exp-label');
   const people = (document.getElementById('sum-panel-body') || {})._allPeople || [];
   const { html, text } = YS.mdToXArticle(_summaryMd, { translatedTitle: _titleKo, people });
   const ok = await YS.copyRich(html, text);
   if (!label) return;
   label.textContent = ok ? '복사됨' : '복사 실패';
   if (btn) btn.style.color = ok ? '' : 'var(--error)';
-  setTimeout(() => { label.textContent = orig; if (btn) btn.style.color = ''; }, 1800);
+  setTimeout(() => { label.textContent = '내보내기'; if (btn) btn.style.color = ''; }, 1800);
 }
 
 /* X 아티클 표지 이미지(2026-12-14 사용자 지시 '썸네일로 쓸 이미지도 필요') — 영상 썸네일을 X가 권하는 5:2로 잘라 받는다.
@@ -301,9 +334,9 @@ function openXCover(btn) {
   });
 }
 document.addEventListener('click', (e) => {
-  if (_xcPop && !_xcPop.contains(e.target) && !e.target.closest('#sum-xcover-btn')) _closeXCover();
+  if (_xcPop && !_xcPop.contains(e.target) && !e.target.closest('#sum-export-btn')) _closeXCover();
 });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && _xcPop) _closeXCover(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && _xcPop) { e.stopPropagation(); _closeXCover(); } }, true);
 
 function _setSummaryReadUI(isRead) {
   _summaryRead = !!isRead;
@@ -330,7 +363,7 @@ async function toggleSummaryRead(btn) {
     // 계속 보려는 것이라 닫지 않는다(2026-09-20 사용자 지시).
     if (next) closeSummaryModal();
   } catch (e) {
-    console.warn('[read] 상태 변경 실패', e);
+    YS.toast('읽음 상태를 바꾸지 못했습니다');
   } finally {
     btn.disabled = false;
   }
@@ -377,30 +410,36 @@ function setReaderFont(key) {
 
 /* 읽기 진행바: 활성 스크롤 컨테이너(일반=sum-panel-body, 몰입=imm-text) 기준 */
 function _updateSumProgress(el) {
-  const bar = document.getElementById('sum-progress');
-  if (!bar || !el) return;
-  const max = el.scrollHeight - el.clientHeight;
-  bar.style.width = max > 4 ? Math.min(100, el.scrollTop / max * 100) + '%' : '0%';
+  YS.paintProgress(document.getElementById('sum-progress'), el);
 }
-document.getElementById('sum-panel-body').addEventListener('scroll', function () {
-  if (!_immersive) _updateSumProgress(this);
-}, { passive: true });
-document.querySelector('#sum-immersive-body .imm-text').addEventListener('scroll', function () {
-  if (_immersive) _updateSumProgress(this);
-}, { passive: true });
+function _onSumScroll() {
+  if (this !== _sumScroller()) return;
+  _updateSumProgress(this);
+  YS.readPlace.track(this, _summaryItemId);
+}
+document.getElementById('sum-panel-body').addEventListener('scroll', _onSumScroll, { passive: true });
+document.querySelector('#sum-immersive-body .imm-text').addEventListener('scroll', _onSumScroll, { passive: true });
+
+let _openCtl = null;      // 지금 여는 중인 요약·전사 요청 — 다른 영상을 열거나 닫으면 취소해 늦은 응답이 화면을 덮지 않는다
+function _newOpen() {
+  if (_openCtl) _openCtl.abort();
+  return _openCtl = new AbortController();
+}
 
 async function openSummaryModal(itemId, title) {
-  const overlay  = document.getElementById('sum-overlay');
   const bodyEl   = document.getElementById('sum-panel-body');
 
+  YS.readPlace.leave();
+  const ctl = _newOpen();
   _summaryItemId = itemId;                              // 증류 설정 변경 대상
+  _summaryMd = _titleKo = '';
+  _setPubBtn('');
   _setSummaryReadUI(false);
   _setSummaryVideoLinks('');
   _setDistillUI(null);                                   // 값 로드 전에는 기본 표시
   bodyEl.innerHTML    = '<p class="sum-loading">불러오는 중…</p>';
   document.getElementById('sum-panel-footer').hidden = true;
-  overlay.hidden      = false;
-  document.body.style.overflow = 'hidden';
+  openDialog('sum-overlay');
   _applyReaderScale();                                   // 저장된 글자크기 배율 반영
   _applyReaderFont();                                    // 저장된 본문 글꼴 반영
   _setImmersive(false);                                  // 항상 일반 보기로 시작
@@ -408,10 +447,11 @@ async function openSummaryModal(itemId, title) {
 
   try {
     const [data] = await Promise.all([
-      YS.apiSummaryContent(itemId),
+      YS.apiSummaryContent(itemId, { signal: ctl.signal }),
       YS.ensureReaderAssets(),
       YS.ensureTermExclusions(),                           // 제외 용어를 렌더 전에 확보
     ]);
+    if (ctl !== _openCtl) return;
     if (data.error) throw new Error(data.error);
     _summaryMd = data.content || '';
     YS.setSummaryNotes(itemId, data.notes);
@@ -420,15 +460,7 @@ async function openSummaryModal(itemId, title) {
     _setSummaryReadUI(data.is_read);
     _setDistillUI(data.distill);                           // 서버가 함께 준 증류 설정 반영
     _setSummaryVideoLinks(data.webpage_url);
-    bodyEl.innerHTML = YS.renderMarkdown(_summaryMd);
-    YS.applyTitleTranslation(bodyEl, _titleKo);            // 제목을 번역본으로, 원문은 아래 병기
-    YS.stripSummaryPopupChrome(bodyEl);                    // '핵심 내용' 머리말·목차는 팝업에서 생략
-    YS.pinMetaToHead(bodyEl);                              // 메타 칩 줄도 상단 고정 영역에
-    YS.setupStickySummarySections(bodyEl);                 // 소제목은 해당 h3 섹션 안에서만 고정
-    YS.termNotesToTips(bodyEl);              // 각주 → 용어 툴팁(화면 전용, 블로그·파일은 각주 유지)
-    YS.decoratePeople(bodyEl);                 // 인명 클릭 소개(토스트)
-    YS.attachSummaryNotes(bodyEl, itemId);
-    _attachSectionEditors(bodyEl);
+    _renderNormal();
     bodyEl.scrollTop = 0;
     _updateSumProgress(bodyEl);
     // 캡처 이미지가 있을 때만 몰입형 버튼 노출
@@ -440,14 +472,18 @@ async function openSummaryModal(itemId, title) {
     // 캡처가 2장 이하면 기억과 상관없이 일반형으로 연다(2026-12-26 사용자 지시)
     const pref = localStorage.getItem('immViewMode') || 'immersive';
     if (_immAuto && window.innerWidth > 900 && pref === 'immersive') _setImmersive(true);
+    YS.landSummary(_sumScroller(), itemId);                // 검색한 단어 또는 읽던 자리로
   } catch (e) {
+    if (ctl !== _openCtl) return;                          // 다른 영상을 열었거나 닫았다
     _summaryMd = '';
     bodyEl.innerHTML = `<p class="sum-error">오류: ${e.message}</p>`;
   }
 }
 
 function toggleImmersive() {
+  const place = YS.readPlace.get(_sumScroller());
   _setImmersive(!_immersive);
+  YS.readPlace.restore(_sumScroller(), place);             // 보던 소제목·문단 그대로
   // 사용자 선택을 로컬에 기억 — 캡처가 적어 일반형으로 연 글에서 누른 것은 그 글에만 쓴다(다른 글의 기억을 바꾸지 않는다)
   if (_immAuto) localStorage.setItem('immViewMode', _immersive ? 'immersive' : 'normal');
 }
@@ -463,13 +499,19 @@ function _setImmersive(on) {
   normal.hidden = on;
   imm.hidden    = !on;
   btn.textContent = on ? '⊠ 일반 보기' : '⊟ 몰입형 읽기';
-  if (!on) { YS.attachSummaryNotes(normal, _summaryItemId); _updateSumProgress(normal); return; }
+  if (!on) {
+    if (_summaryMd) {
+      if (_normalMd !== _summaryMd) _renderNormal();
+      else { YS.attachSummaryNotes(normal, _summaryItemId); _attachSectionEditors(normal); }
+      YS.markWords(normal, YS.itemSearch.words());
+    }
+    normal.scrollTop = 0;
+    _updateSumProgress(normal);
+    return;
+  }
 
   const tmp = document.createElement('div');
-  tmp.innerHTML = YS.renderMarkdown(_summaryMd);
-  YS.applyTitleTranslation(tmp, _titleKo);                      // 몰입형에서도 제목은 번역본
-  YS.stripSummaryPopupChrome(tmp);
-  YS.pinMetaToHead(tmp);
+  _parseSummary(tmp);
   const figs = [...tmp.querySelectorAll('.kf-strip figure')];   // 모든 캡처 수집(좌측으로)
   // 스트립 자리에 빈 표식을 남긴다 — 본문을 읽어 내려가면 그 자리의 첫 캡처로 갤러리를 따라 움직인다(_syncImmGallery)
   let figNo = 0;
@@ -494,12 +536,11 @@ function _setImmersive(on) {
     ? `<div class="kf-strip">${figs.map(f => f.outerHTML).join('')}</div>`   // kf-strip 유지 → 라이트박스 동작
     : '<p class="imm-empty">캡처 이미지가 없습니다.</p>';
   txt.innerHTML = tmp.innerHTML;
-  YS.setupStickySummarySections(txt);                      // 몰입형 본문도 같은 섹션 경계 적용
-  YS.termNotesToTips(txt);              // 각주 → 용어 툴팁(화면 전용, 블로그·파일은 각주 유지)
-  YS.decoratePeople(txt);                 // 인명 클릭 소개(토스트)
-  YS.attachSummaryNotes(txt, _summaryItemId);
-  _attachSectionEditors(txt);
-  gal.scrollTop = txt.scrollTop = 0;   // 몰입형 진입 시 항상 맨 위에서 시작
+  _dressSummary(txt);
+  YS.markWords(txt, YS.itemSearch.words());
+  gal.scrollTop = txt.scrollTop = 0;   // 위에서 시작하고, 읽던 자리로 옮기는 것은 부른 쪽이 한다
+  _immMap = null;
+  _paintImmCount();
   _updateSumProgress(txt);
 }
 
@@ -507,40 +548,66 @@ function _setImmersive(on) {
    캡처 묶음 자리(.imm-kf-anchor)마다 '본문 위치 → 그 묶음 첫 캡처의 갤러리 위치' 짝을 만들고, 그 사이는 비례로 잇는다
    (한 섹션에 캡처가 여러 장이면 섹션을 읽는 동안 차례로 넘어간다). 첫 묶음 전은 맨 위, 본문 끝은 갤러리 끝.
    갤러리를 손으로 넘겨도 본문을 다시 스크롤하면 읽는 자리로 돌아온다. */
+let _immMap = null, _galByHand = false;
+/* 위치 짝과 캡처 위치를 재 둔다 — 글·갤러리의 크기가 달라졌을 때만(그림이 실리거나 창·글자 크기가 바뀜) 다시 잰다. */
+function _measureImm(txt, gal) {
+  const key = [txt.scrollHeight, txt.clientHeight, gal.scrollHeight, gal.clientHeight].join();
+  if (_immMap && _immMap.key === key) return _immMap;
+  const figs = [...gal.querySelectorAll('.kf-strip figure')];
+  const galMax = gal.scrollHeight - gal.clientHeight, txtMax = txt.scrollHeight - txt.clientHeight;
+  const tTop = txt.getBoundingClientRect().top - txt.scrollTop, gTop = gal.getBoundingClientRect().top - gal.scrollTop;
+  const pad = parseFloat(getComputedStyle(gal).paddingTop) || 0;
+  const tops = figs.map(f => f.getBoundingClientRect().top - gTop - pad);
+  // (본문 위치, 갤러리 위치) 짝 — 둘 다 늘어나는 순서
+  const pts = [[0, 0]];
+  for (const m of txt.querySelectorAll('.imm-kf-anchor')) {
+    const top = tops[Number(m.dataset.fig)];
+    if (top === undefined) continue;
+    const ty = m.getBoundingClientRect().top - tTop, gy = Math.min(galMax, Math.max(0, top));
+    if (ty > pts[pts.length - 1][0] && gy >= pts[pts.length - 1][1]) pts.push([ty, gy]);
+  }
+  pts.push([Math.max(txtMax + txt.clientHeight * 0.35, pts[pts.length - 1][0] + 1), galMax]);
+  return _immMap = { key, pts, tops, galMax };
+}
 function _syncImmGallery() {
   if (!_immersive) return;
   const imm = document.getElementById('sum-immersive-body');
   const txt = imm.querySelector('.imm-text'), gal = imm.querySelector('.imm-gallery');
-  const marks = [...txt.querySelectorAll('.imm-kf-anchor')];
-  const figs = gal.querySelectorAll('.kf-strip figure');
-  const galMax = gal.scrollHeight - gal.clientHeight, txtMax = txt.scrollHeight - txt.clientHeight;
-  if (!marks.length || !figs.length || galMax <= 0) return;
-  const tTop = txt.getBoundingClientRect().top, gTop = gal.getBoundingClientRect().top;
-  const pad = parseFloat(getComputedStyle(gal).paddingTop) || 0;
+  const { pts, tops, galMax } = _measureImm(txt, gal);
+  if (!tops.length || galMax <= 0 || pts.length < 3) return;
   const reading = txt.scrollTop + txt.clientHeight * 0.35;          // 읽는 자리 = 본문 창 위에서 35%
-  // (본문 위치, 갤러리 위치) 짝 — 둘 다 늘어나는 순서
-  const pts = [[0, 0]];
-  for (const m of marks) {
-    const f = figs[Number(m.dataset.fig)];
-    if (!f) continue;
-    const ty = m.getBoundingClientRect().top - tTop + txt.scrollTop;
-    const gy = Math.min(galMax, Math.max(0, f.getBoundingClientRect().top - gTop + gal.scrollTop - pad));
-    if (ty > pts[pts.length - 1][0] && gy >= pts[pts.length - 1][1]) pts.push([ty, gy]);
-  }
-  pts.push([Math.max(txtMax + txt.clientHeight * 0.35, pts[pts.length - 1][0] + 1), galMax]);
   let i = 1;
   while (i < pts.length - 1 && reading > pts[i][0]) i++;
   const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
   const r = Math.min(1, Math.max(0, (reading - x0) / (x1 - x0)));
   gal.scrollTop = y0 + (y1 - y0) * r;
 }
-// 스크롤 이벤트는 화면 프레임마다 한 번꼴이라 바로 계산한다(표식 수십 개 위치 읽기뿐)
-document.querySelector('#sum-immersive-body .imm-text').addEventListener('scroll', _syncImmGallery, { passive: true });
+/* 갤러리 왼쪽 아래 '4 / 16' — 갤러리 창 위에서 40% 높이에 걸친 캡처 번호. 끝까지 내리면 마지막 번호. */
+function _paintImmCount() {
+  const imm = document.getElementById('sum-immersive-body'), gal = imm.querySelector('.imm-gallery');
+  const { tops, galMax } = _measureImm(imm.querySelector('.imm-text'), gal);
+  const badge = imm.querySelector('.imm-count');
+  badge.hidden = tops.length < 2;
+  if (badge.hidden) return;
+  const line = gal.scrollTop + gal.clientHeight * 0.4;
+  const at = gal.scrollTop > 0 && gal.scrollTop >= galMax - 2 ? tops.length : Math.max(1, tops.filter(t => t <= line).length);
+  badge.textContent = `${at} / ${tops.length}`;
+}
+// 스크롤 이벤트는 화면 프레임마다 한 번꼴이라 바로 계산한다
+document.querySelector('#sum-immersive-body .imm-text').addEventListener('scroll', () => { _galByHand = false; _syncImmGallery(); }, { passive: true });
+{
+  const gal = document.querySelector('#sum-immersive-body .imm-gallery');
+  gal.addEventListener('scroll', _paintImmCount, { passive: true });
+  ['wheel', 'pointerdown', 'touchstart'].forEach(ev => gal.addEventListener(ev, () => { _galByHand = true; }, { passive: true }));
+  // 그림이 실리면 높이가 달라진다 — 손으로 넘기는 중이 아니면 읽는 자리에 다시 맞춘다(읽던 자리로 열 때)
+  gal.addEventListener('load', () => { if (!_galByHand) _syncImmGallery(); _paintImmCount(); }, true);
+}
 
 
 function closeSummaryModal() {
-  document.getElementById('sum-overlay').hidden = true;
-  document.body.style.overflow = '';
+  YS.readPlace.leave();
+  _newOpen();                                            // 받는 중이던 요약은 버린다
+  closeDialog('sum-overlay');
   _setImmersive(false);                                  // 다음 열림을 위해 초기화
 }
 
@@ -550,50 +617,44 @@ function handleSumOverlayClick(e) {
 
 /* 전사 원문 보기 */
 async function openTranscriptModal(itemId, title) {
-  const overlay  = document.getElementById('trans-overlay');
   const titleEl  = document.getElementById('trans-panel-title');
   const bodyEl   = document.getElementById('trans-panel-body');
 
+  const ctl = _newOpen();
   titleEl.textContent = title;
   bodyEl.textContent  = '불러오는 중…';
-  overlay.hidden      = false;
-  document.body.style.overflow = 'hidden';
+  openDialog('trans-overlay');
 
   try {
     const res  = await fetch('/history/text', {
       method:  'POST',
       headers: { 'Content-Type': 'application/json' },
       body:    JSON.stringify({ item_id: itemId }),
+      signal:  ctl.signal,
     });
     const data = await res.json();
+    if (ctl !== _openCtl) return;
     if (data.error) throw new Error(data.error);
-    bodyEl.textContent = data.text || '(내용 없음)';
-    bodyEl.scrollTop = 0;
+    YS.showTranscript(bodyEl, data.text || '(내용 없음)');
   } catch (e) {
+    if (ctl !== _openCtl) return;
     bodyEl.textContent = '오류: ' + e.message;
   }
 }
 
 function closeTranscriptModal() {
-  document.getElementById('trans-overlay').hidden = true;
-  document.body.style.overflow = '';
+  _newOpen();
+  closeDialog('trans-overlay');
 }
 
 function handleTransOverlayClick(e) {
   if (e.target === document.getElementById('trans-overlay')) closeTranscriptModal();
 }
 
-document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape') return;
-  if (!document.getElementById('sum-overlay').hidden) closeSummaryModal();
-  else if (!document.getElementById('trans-overlay').hidden) closeTranscriptModal();
-});
-
 /* 요약을 HTML 파일 하나로 내보내기(2026-11-17) — 아는 사람에게 보내는 용도. 만들기는 공용 YS.exportSummaryFile. */
 async function exportSummaryHtml(btn) {
   if (!_summaryMd) return;
   const label = btn && btn.querySelector('.exp-label');
-  const orig = label ? label.textContent : '';
   if (btn) btn.disabled = true;
   if (label) label.textContent = '만드는 중…';
   let done = '';
@@ -606,7 +667,7 @@ async function exportSummaryHtml(btn) {
   }
   if (btn) btn.disabled = false;
   if (label) {
-    label.textContent = done || orig;
-    if (done) setTimeout(() => { label.textContent = orig; }, 2200);
+    label.textContent = done || '내보내기';
+    if (done) setTimeout(() => { label.textContent = '내보내기'; }, 2200);
   }
 }

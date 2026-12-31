@@ -9,6 +9,7 @@ else setTimeout(_prefetchChannels, 700);
 if (!IS_REMOTE) loadSavedPrompt();   // /prompt 는 원격 비허용
 if (!IS_REMOTE) { _pollKfStatus(); setInterval(_pollKfStatus, 4000); }
 loadHistory();
+YS.queueBadge.start();               // 큐 버튼의 대기 건수
 
 /* ── 색상 모드(시스템·라이트·다크) — 공용 hermes-theme(2026-10-24, 예전 2단 토글 대체) ── */
 HermesTheme.mount(document.getElementById('theme-slot'), { className: 'theme-btn' });

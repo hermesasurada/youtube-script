@@ -69,6 +69,15 @@ def get_history():
     return yt_core._json({"revision": revision, "items": items})
 
 
+@app.route("/history/search")
+def search_history():
+    """본문 검색(2026-12-31) — 요약·전사·메모에서 찾은 영상 번호와 문장 일부. 목록·거르기·정렬은 화면이 한다."""
+    scope = request.args.get("scope") or ""
+    if scope not in db.SEARCH_SCOPES:
+        return yt_core._json({"error": "scope는 summary·transcript·notes"}, 400)
+    return yt_core._json({"hits": db.search_text(request.args.get("q") or "", scope)})
+
+
 @app.route("/history/mark_read", methods=["PATCH"])
 def mark_read():
     data = request.get_json(force=True) or {}

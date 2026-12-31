@@ -2,15 +2,10 @@
    전역 범위를 함께 쓰는 일반 스크립트다. templates/index.html이 index.js → index-history → index-queue →
    index-summary → index-boot 순서로 읽는다(2026-11-17 index.js에서 분리). */
 /* ── 처리 큐 팝업 — 대기 목록 조회·순서 변경·취소 ── */
-const _Q_STATUS = {
-  processing: ['처리 중', 'q-st-run'], pending: ['대기', 'q-st-wait'],
-  kf_retry: ['캡처 재시도', 'q-st-wait'], deferred: ['재시도 예약', 'q-st-defer'],
-  done: ['완료', 'q-st-done'], failed: ['실패', 'q-st-fail'],
-};
+const _Q_CLASS = { processing: 'run', pending: 'wait', kf_retry: 'wait', deferred: 'defer', done: 'done', failed: 'fail' };
 
 function openQueueModal() {
-  document.getElementById('queue-overlay').hidden = false;
-  document.body.style.overflow = 'hidden';
+  openDialog('queue-overlay');
   let t = 'queue';
   try { t = localStorage.getItem('ytQueueTab') || 'queue'; } catch (e) {}
   switchQueueTab(t);
@@ -150,27 +145,22 @@ async function qAddToQueue() {
   }
 }
 function closeQueueModal() {
-  document.getElementById('queue-overlay').hidden = true;
-  document.body.style.overflow = '';
+  closeDialog('queue-overlay');
 }
-
-function _qhms(sec) { return YS.hms(sec); }
+/* 큐에서 영상 제목을 누르면 큐를 닫고 요약을 연다(common.js queueTitle) */
+function openQueuedSummary(itemId, title) {
+  closeQueueModal();
+  openSummaryModal(itemId, title);
+}
 
 async function refreshQueueModal() {
   const body = document.getElementById('queue-modal-body');
   try {
     const d = await (await fetch('/queue/items')).json();
+    YS.queueBadge.set(d.waiting.length);
     const row = (v, i, movable, extraCtl = '') => {
-      const [label, cls] = _Q_STATUS[v.status] || [v.status, ''];
       const ch = v.channel_name || '';   // 손으로 넣은 영상(channel_id 'manual')은 채널 칸을 비운다(2026-11-21 사용자 지시 — '수동' 글자 삭제)
-      const fmtEta = t => { const d = new Date(t * 1000);
-        return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; };
-      const bits = [];
-      if (v.status === 'deferred' && v.next_retry_at) bits.push(`${v.next_retry_at.slice(5, 16)} 재시도`);
-      if (v.eta) bits.push(`~${fmtEta(v.eta)} 시작 예정`);
-      if (v.start_sec) bits.push(`${_qhms(v.start_sec)}부터`);
-      if (v.attempt_count > 1) bits.push(`시도 ${v.attempt_count}`);
-      const extra = bits.length ? `<span class="q-extra">${_attrEsc(bits.join(' · '))}</span>` : '';
+      const note = YS.queueNote(v);
       const waiting = ['pending', 'kf_retry', 'deferred'].includes(v.status);
       // 캡처·증류: 서버가 준 실제 여부(영상 지정 > 채널 설정 > 기본)를 칩으로. 대기 중이면 눌러서 바꾼다
       const canToggle = waiting && v.status !== 'kf_retry';
@@ -190,10 +180,10 @@ async function refreshQueueModal() {
         </span>` : '';
       return `<div class="q-row">
         <span class="q-no">${i}</span>
-        <span class="q-st ${cls}">${label}</span>
+        <span class="q-st q-st-${_Q_CLASS[v.status] || 'wait'}">${YS.queueStatus(v)}</span>
         <div class="q-main">
-          <div class="q-title">${_attrEsc(v.title || v.yt_id)}</div>
-          <div class="q-sub">${_attrEsc(ch)}${ch && extra ? ' · ' : ''}${extra}</div>${result}
+          <div class="q-title">${YS.queueTitle(v)}</div>
+          <div class="q-sub">${_attrEsc([ch, note].filter(Boolean).join(' · '))}</div>${result}
         </div>${ctl}</div>`;
     };
     // 본편 큐와 캡처 재시도 큐는 분리돼 있다(주기당 본편 1건 + 캡처 1건)
@@ -205,7 +195,7 @@ async function refreshQueueModal() {
     // 최종 실패 건은 재시도 초기화 후 큐 맨 뒤로 복귀시킬 수 있다
     const recent = d.recent.map(v => row(v, '', false,
       v.status === 'failed'
-        ? `<button class="q-requeue" title="재시도 초기화 후 큐 복귀" onclick="requeueItem(${v.id})">↻ 복귀</button>`
+        ? `<button class="q-requeue" title="재시도 초기화 후 큐 복귀" onclick="requeueItem(${v.id})">↻ 재시도</button>`
         : '')).join('');
     const group = (title, count, hint, rows, empty = '') => `<section class="q-group">`
       + `<div class="q-sec"><span>${title} · ${count}건</span>${hint ? `<span class="q-hint">${hint}</span>` : ''}</div>`

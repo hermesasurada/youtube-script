@@ -64,5 +64,5 @@ def test_route(monkeypatch):
 def test_buttons_wired():
     import pathlib
     root = pathlib.Path(__file__).resolve().parent.parent
-    assert 'onclick="openXCover(this)"' in (root / "templates/index.html").read_text(encoding="utf-8")
-    assert "function openXCover(btn)" in (root / "static/js/index-summary.js").read_text(encoding="utf-8")
+    js = (root / "static/js/index-summary.js").read_text(encoding="utf-8")
+    assert "function openXCover(btn)" in js and "onClick: () => openXCover(btn)" in js   # 내보내기 메뉴

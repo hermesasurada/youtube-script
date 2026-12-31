@@ -61,6 +61,11 @@
       color: var(--text); cursor: pointer;
     }
     .icon-btn:active { background: var(--surface2); }
+    .queue-badge { min-width: 16px; padding: 0 4px; border-radius: 999px; background: var(--highlight); color: #fff;
+      font-size: var(--fs-2xs); font-weight: 700; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
+    .queue-badge:empty { display: none; }
+    #queue-btn { position: relative; }
+    #queue-btn .queue-badge { position: absolute; top: 2px; right: 2px; }
 
     /* 검색 바 */
     .search {
@@ -84,11 +89,12 @@
       outline: none;
     }
     .search input:focus { border-color: var(--highlight); }
-    .sort-select {
-      flex-shrink: 0; height: 38px; box-sizing: border-box;
-      padding: 0 .4rem; border: 1px solid var(--border); border-radius: var(--radius-sm);
-      background: var(--surface); color: var(--muted); font: inherit; font-size: var(--fs-md);
-    }
+    /* 검색 범위 — 검색창 아래 한 줄(2026-12-31) */
+    .q-scope { display: flex; gap: .3rem; padding: .45rem .9rem; border-bottom: 1px solid var(--border); background: var(--bg); }
+    .q-scope[hidden] { display: none; }
+    .q-scope button { flex: 1; height: 32px; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface);
+      color: var(--muted); font: inherit; font-size: var(--fs-md); white-space: nowrap; }
+    .q-scope button[aria-pressed="true"] { color: var(--highlight); border-color: var(--highlight); background: var(--highlight-soft); font-weight: 700; }
     .sort-toggle {
       flex-shrink: 0; height: 38px; box-sizing: border-box; white-space: nowrap;
       padding: 0 .55rem; border: 1px solid var(--border); border-radius: var(--radius-sm);
@@ -252,8 +258,12 @@
     .hist-icon-btn-read { color: var(--muted); }
     .hist-icon-btn-read.is-read { opacity: .45; }
     /* 읽은 카드는 흐리게(2026-11-20 — 전엔 빨간 점만 달랐다) */
-    .hist-card:not(.hist-card-unread) .hist-thumb { opacity: .55; }
+    .hist-card:not(.hist-card-unread) .hist-thumb { opacity: .8; }
     .hist-card:not(.hist-card-unread) .hist-card-title { color: var(--muted); font-weight: 500; }
+    /* 본문·전사·메모 검색에서 찾은 말과 카드의 문장 일부(2026-12-31) */
+    mark.ys-hit { background: color-mix(in srgb, #ffd54a 62%, transparent); color: inherit; border-radius: var(--radius-xs); }
+    .hist-card-hit { font-size: var(--fs-sm); line-height: 1.5; color: var(--muted); overflow-wrap: anywhere;
+      display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
     /* 번역 제목 아래 원제 한 줄 */
     .hist-card-orig { margin-top: -.3rem; font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -356,9 +366,9 @@
     :root[data-theme="dark"] .modal-youtube-link { color: #ff5a5a; }
     /* 읽기 진행바(헤더 아래, 스크롤에 따라 채워짐) */
     .read-progress {
-      flex-shrink: 0; height: 3px; width: 0%;
+      flex-shrink: 0; height: 3px; transform: scaleX(0); transform-origin: 0 50%;
       background: linear-gradient(90deg, var(--highlight), color-mix(in oklab, var(--highlight) 55%, var(--text)));
-      border-radius: 0 2px 2px 0; transition: width .1s linear; pointer-events: none;
+      border-radius: 0 2px 2px 0; pointer-events: none;
     }
     .modal-body {
       flex: 1 1 auto; min-height: 0; overflow-y: auto;
@@ -464,6 +474,8 @@
     .mq-failed     { color: #dc2626; border-color: currentColor; }
     .mq-main { flex: 1; min-width: 0; }
     .mq-title { font-size: var(--fs-sm); line-height: 1.4; overflow-wrap: anywhere; word-break: break-word; }
+    .q-open { display: inline; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; overflow-wrap: inherit; }
+    .q-open:hover { color: var(--highlight); }
     .mq-sub { font-size: var(--fs-xs); color: var(--muted); margin-top: .1rem; }
     .mq-ctl { display: inline-flex; gap: .25rem; flex-shrink: 0; }
     .mq-ctl button { width: 28px; height: 28px; border: 1px solid var(--border);
@@ -480,6 +492,16 @@
     .model-order-label { flex: 0 0 34px; color: var(--muted); font-size: var(--fs-sm); font-weight: 650; }
     .model-order-slot { display: flex; align-items: center; gap: .2rem; min-width: 0; }
     .model-order-rank { flex-shrink: 0; color: var(--muted); font: var(--fs-2xs) var(--font-mono); }
+    /* 설정 > 모델: 다음 영상 처리 경로 · 접어 둔 예외 규칙(2026-12-31, 마크업은 common.js monitorModels) */
+    .mm-path dl { margin: 0; padding: .55rem .7rem; border-radius: var(--radius); background: var(--surface2); display: grid; gap: .35rem; }
+    .mm-path dl > div { display: grid; grid-template-columns: 2.4rem minmax(0, 1fr); gap: .5rem; font-size: var(--fs-sm); line-height: 1.5; }
+    .mm-path dt { color: var(--muted); }
+    .mm-path dd { margin: 0; }
+    .mm-path i { color: var(--muted); font-style: normal; }
+    .mm-notes { font-size: var(--fs-sm); }
+    .mm-notes summary { cursor: pointer; color: var(--muted); }
+    .mm-notes ul { margin: .5rem 0 0; padding: 0; list-style: none; display: grid; gap: .4rem; color: var(--muted); line-height: 1.5; }
+    .mm-notes b { margin-right: .25rem; color: var(--text); font-weight: 600; }
     .ch-empty, .ch-loading { color: var(--muted); font-size: var(--fs-lg); padding: .5rem .2rem; }
     .modal-body.markdown h1, .modal-body.markdown h2, .modal-body.markdown h3 {
       margin: 1.1em 0 .4em; line-height: 1.3;
@@ -493,6 +515,9 @@
     }
     .modal-body.markdown h1::-webkit-scrollbar,
     .modal-body.markdown .sum-title-orig::-webkit-scrollbar { display: none; }
+    /* 더 있으면 끝을 흐린다(mobile.js _paintFade) */
+    .modal-body.markdown .sum-head-sticky .fade-end { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+      mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
     .modal-body.markdown .sum-title-orig { font-size: var(--fs-md); }   /* 병기는 제목보다 작게 유지 */
     /* 요약 상단은 여백을 줄이고, 제목(+원문 병기)은 스크롤해도 상단에 고정 */
     .modal-body.markdown { --sum-topic-sticky-bg: var(--bg); padding-top: 0; }
@@ -551,6 +576,7 @@
     .hist-card { border-radius: var(--radius-lg); }
     .hist-icon-btn { border-color: transparent; background: var(--surface2); }
     .modal-hdr { padding: .65rem .85rem; }
+    @media (max-width: 340px) { .modal-hdr { gap: .3rem; padding-inline: .7rem; } }
     .ch-queue { border: 0; background: var(--surface2); }
     /* 관리 화면: 큐·채널 모니터를 본문 리더와 분리한 간결한 유틸리티 UI */
     .modal.utility .modal-hdr { min-height: 58px; background: var(--surface); }
@@ -634,22 +660,18 @@
     }
     .summary-action-btn svg { display: block; flex-shrink: 0; }
     .summary-actions .distill-ctrl { margin-left: 0; }
-    /* 하단 순서(2026-11-22): HTML 파일 · X 아티클 복사(2026-12-23) · 증류 | (오른쪽) 읽음 처리 · 블로그 발행 */
+    /* 하단 순서: 내보내기(2026-12-31) · 증류 | (오른쪽) 읽음 처리 · 블로그 발행 */
     #summary-read-btn { margin-left: auto; }
     .summary-action-btn.primary { background: var(--highlight); color: #fff; }
     .summary-action-btn.active,
     .summary-action-btn.done { color: var(--highlight); background: var(--highlight-soft); }
     .summary-action-btn.done.stale { color: var(--warn, #b7791f); background: color-mix(in oklab, var(--warn, #b7791f) 12%, var(--surface)); }
     .summary-action-btn.err { color: var(--error, #dc2626); }
-    /* 복사되면 X 아이콘이 잠깐 체크로 바뀐다 — 좁은 폰에선 글자가 없어 아이콘으로 알린다 */
-    #xcopy-btn .xcopy-ok, #xcopy-btn.done .xcopy-x { display: none; }
-    #xcopy-btn.done .xcopy-ok { display: block; }
-    /* 좁은 폰(≤430px): 버튼 5개가 한 줄에 들도록 'HTML 파일'·'X 아티클 복사'는 아이콘만(2026-11-17, 이름은 title·aria-label).
-       '메타 갱신' 버튼은 2026-11-18 사용자 지시로 삭제. */
+    /* 좁은 폰(≤430px): 버튼 4개가 320px 한 줄에 들도록 여백을 줄이고 아이콘을 뺀다(2026-12-31) */
     @media (max-width: 430px) {
       .summary-actions { gap: .3rem; padding-left: .6rem; padding-right: .6rem; }
       .summary-action-btn, .summary-actions .distill-ctrl { padding: 0 .55rem; }
-      #export-btn .action-label, #xcopy-btn .action-label { display: none; }
+      .summary-action-btn > svg { display: none; }
     }
     :where(button, input, select, textarea, a):focus-visible {
       outline: 2px solid var(--highlight); outline-offset: 2px;

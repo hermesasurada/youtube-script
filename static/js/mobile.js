@@ -17,7 +17,7 @@ function _saveUnread() {
   try {
     localStorage.setItem('histFilter', JSON.stringify({
       ..._savedFilter(), unread: _unreadOnly, bookmark: _bookmarkOnly, distill: _distillOnly, uploader: _uploader,
-      collection: _collection }));
+      collection: _collection, scope: _searchScope }));
   } catch { /* 스토리지 불가(사파리 프라이빗 등) — 무시 */ }
 }
 let _unreadOnly = !!_savedFilter().unread;
@@ -25,6 +25,7 @@ let _bookmarkOnly = !!_savedFilter().bookmark;
 let _distillOnly = !!_savedFilter().distill;   // 증류 대상 + 게시일 7일 이내(데스크톱과 같은 histFilter.distill)
 let _uploader = String(_savedFilter().uploader || '');   // 채널 선택(데스크톱과 같은 histFilter.uploader)
 let _collection = String(_savedFilter().collection || '');   // 영상 모음(2026-11-22, PC와 같은 histFilter.collection)
+let _searchScope = String(_savedFilter().scope || 'title');   // 검색 범위(PC와 같은 histFilter.scope)
 let _uploaderTabM = '';   // 채널 팝업에서 '영상 모음' 탭을 보는 중이면 'coll'
 let _sort = localStorage.getItem('histSort') || 'desc';   // 'desc'=최신순(기본), 'asc'=과거순 (데스크톱과 공유)
 let _sortKey = localStorage.getItem('histSortKey') || 'date';  // 'date'=전사 처리일, 'upload'=영상 게시일 (데스크톱과 공유)
@@ -60,17 +61,19 @@ async function loadHistory(force) {
   _updateSortBtn();   // 저장된 정렬값 → 토글 버튼 라벨 반영
   $('unread-filter-btn').classList.toggle('active', _unreadOnly);
   $('unread-filter-btn').setAttribute('aria-pressed', String(_unreadOnly));   // 저장된 미읽음 상태 반영
-  applyFilter();
+  await YS.itemSearch.run($('q').value, _searchScope, () => {}, { force: true });
+  applyFilter({ keep: true });
 }
 
-function applyFilter() {
-  const q = $('q').value.trim().toLowerCase();
+/* keep: 항목 하나가 바뀌었거나(읽음·삭제·북마크) 목록을 새로 받은 경우 — 펼쳐 둔 만큼 다시 그리고 보던 자리를 지킨다.
+   조건이 바뀐 경우(기본)는 처음 한 쪽부터. */
+function applyFilter({ keep = false } = {}) {
+  const y = window.scrollY, want = keep ? Math.max(PAGE, shownCount) : PAGE;
   FILTERED = ALL.filter(i => {
     if (YS.isPendingDelete(i.item_id)) return false;   // 되돌리기 대기 중인 삭제
     if (_uploader && i.uploader !== _uploader) return false;
     if (_collection && !YS.collections.has(_collection, i.item_id)) return false;
-    if (q && !(i.title||'').toLowerCase().includes(q) && !(i.title_ko||'').toLowerCase().includes(q)
-          && !(i.uploader||'').toLowerCase().includes(q)) return false;
+    if (!YS.itemSearch.matches(i)) return false;
     if (_unreadOnly && i.is_read) return false;
     if (_bookmarkOnly && !i.bookmark) return false;
     if (_distillOnly && !(i.distill && YS.withinRecentDays(i, 7))) return false;   // 증류 대상 + 게시일 7일 이내
@@ -84,7 +87,8 @@ function applyFilter() {
   });
   shownCount = 0;
   $('grid').innerHTML = '';
-  appendPage();
+  appendPage(want);
+  if (keep) window.scrollTo(0, y);
   $('count').textContent = `${FILTERED.length}건`;
   _paintUploaderBtnM();
   _paintFilterChips();
@@ -99,19 +103,15 @@ function _paintFilterChips() {
   if (_unreadOnly)   chips.push(['unread', '미읽음만']);
   if (_bookmarkOnly) chips.push(['bookmark', '북마크만']);
   if (_distillOnly)  chips.push(['distill', '증류만']);
-  $('filter-chips').innerHTML = chips.map(([k, label]) =>
-    `<button type="button" class="filter-chip" data-filter="${k}" aria-label="${attrEsc(label)} 필터 끄기"><span>${esc(label)}</span><b aria-hidden="true">✕</b></button>`).join('');
+  YS.filterChips($('filter-chips'), chips, _filterOff);
 }
-document.getElementById('filter-chips').addEventListener('click', e => {
-  const b = e.target.closest('.filter-chip');
-  if (!b) return;
-  const k = b.dataset.filter;
+function _filterOff(k) {
   if (k === 'uploader') { _uploader = ''; _saveUnread(); applyFilter(); }
   else if (k === 'collection') { _collection = ''; _saveUnread(); applyFilter(); }
   else if (k === 'unread') toggleUnreadFilter();
   else if (k === 'bookmark') toggleBookmarkFilter();
   else if (k === 'distill') toggleDistillFilter();
-});
+}
 
 /* 보기 방식 — 카드(썸네일 크게) / 목록(썸네일 작게, 한 화면에 여러 개). 저장은 localStorage ytMobileView */
 let _listView = localStorage.getItem('ytMobileView') === 'list' ? 'list' : 'card';
@@ -304,19 +304,19 @@ async function toggleBookmark(btn) {
   const next = btn.dataset.on !== '1';
   try {
     const result = await YS.apiBookmark(itemId, next);
-    if (!result) return;
-  } catch { return; }
+    if (!result) throw new Error();
+  } catch { YS.toast('북마크를 바꾸지 못했습니다'); return; }
   const item = ALL.find(i => i.item_id === itemId);
   if (item) item.bookmark = next;
   btn.dataset.on = next ? '1' : '0';
   btn.classList.toggle('on', next);
-  if (_bookmarkOnly && !next) applyFilter();
+  if (_bookmarkOnly && !next) applyFilter({ keep: true });
 }
 
 function _thumbFallback(img) { YS.thumbFallback(img); }
 
-function appendPage() {
-  const slice = FILTERED.slice(shownCount, shownCount + PAGE);
+function appendPage(count = PAGE) {
+  const slice = FILTERED.slice(shownCount, shownCount + count);
   if (slice.length === 0) {
     $('state').textContent = FILTERED.length === 0
       ? (ALL.length === 0 ? '이력이 없습니다.' : '검색 결과가 없습니다.')
@@ -367,6 +367,7 @@ function renderCard(item) {
     <div class="hist-card-body">
       <h3 class="hist-card-title">${unreadDot}${esc(T.main)}</h3>
       ${T.orig ? `<div class="hist-card-orig">${esc(T.orig)}</div>` : ''}
+      ${YS.itemSearch.snippet(item)}
       <div class="hist-card-meta">${uploader}</div>
       <div class="hist-card-footer">
         <span class="hist-card-left"><span class="hist-card-date">${YS.fmtDateShort(histDisplayDate(item))}</span><span class="hist-card-id" data-id="${item.item_id}" title="클릭하면 id 복사">#${item.item_id}</span></span>
@@ -400,9 +401,9 @@ async function toggleRead(btn) {
   const newRead = !wasRead;
   try {
     const result = await YS.apiMarkRead(itemId, newRead);
-    if (!result) return;
+    if (!result) throw new Error();
     if (result.revision) HISTORY_REVISION = result.revision;
-  } catch { return; }
+  } catch { YS.toast('읽음 상태를 바꾸지 못했습니다'); return; }
 
   // ALL 배열 내 항목 업데이트
   const item = ALL.find(i => i.item_id === itemId);
@@ -426,7 +427,7 @@ async function toggleRead(btn) {
 
   // 미읽음 필터 활성 중이면 읽음 처리된 카드 제거 — 토스트로 되돌리기(2026-11-03, 데스크톱과 같음)
   if (_unreadOnly && newRead) {
-    applyFilter();
+    applyFilter({ keep: true });
     YS.undoToast('읽음 처리했습니다', { onUndo: () => _undoReadM(itemId) });
   }
 }
@@ -436,10 +437,10 @@ async function _undoReadM(itemId) {
     const result = await YS.apiMarkRead(itemId, false);
     if (!result) throw new Error();
     if (result.revision) HISTORY_REVISION = result.revision;
-  } catch { alert('되돌리기 실패'); return; }
+  } catch { YS.toast('되돌리지 못했습니다'); return; }
   const item = ALL.find(i => i.item_id === itemId);
   if (item) item.is_read = false;
-  applyFilter();
+  applyFilter({ keep: true });
 }
 
 // 확인창 없이 바로 빼고 6초 되돌리기 뒤 서버 삭제(2026-11-03, 데스크톱과 같음)
@@ -449,10 +450,10 @@ function deleteCard(btn) {
   if (idx === -1) return;
   const item = ALL[idx];
   YS.deleteWithUndo(itemId, {
-    hide() { ALL = ALL.filter(i => i.item_id !== itemId); applyFilter(); },
+    hide() { ALL = ALL.filter(i => i.item_id !== itemId); applyFilter({ keep: true }); },
     restore() {
       if (!ALL.some(i => i.item_id === itemId)) ALL.splice(Math.min(idx, ALL.length), 0, item);
-      applyFilter();
+      applyFilter({ keep: true });
     },
     committed(result) { if (result.revision) HISTORY_REVISION = result.revision; },
     failed() { loadHistory(true); },
@@ -464,8 +465,8 @@ let _modalPushed = false;
 
 function _updateReadProgress() {
   const el = $('modal-body');
-  const max = el.scrollHeight - el.clientHeight;
-  $('read-progress').style.width = max > 4 ? Math.min(100, el.scrollTop / max * 100) + '%' : '0%';
+  YS.paintProgress($('read-progress'), el);
+  if (el.classList.contains('markdown')) YS.readPlace.track(el, _summaryItemId);
 }
 document.getElementById('modal-body').addEventListener('scroll', _updateReadProgress, { passive: true });
 
@@ -487,7 +488,15 @@ function _updateReadingChrome() {
 }
 document.getElementById('modal-body').addEventListener('scroll', _updateReadingChrome, { passive: true });
 
+/* 새 팝업을 열 때마다 앞에서 받던 요약·전사 요청을 취소한다 — 늦게 온 글이 다른 영상 화면을 덮지 않는다.
+   반환한 컨트롤러가 _openCtl과 같을 때만 화면을 그린다. */
+let _openCtl = null;
+function _newOpen() {
+  if (_openCtl) _openCtl.abort();
+  return _openCtl = new AbortController();
+}
 function openModal(title, kind = 'content') {
+  YS.readPlace.leave();
   $('modal-body').textContent = '로드 중…';
   $('modal-body').className = 'modal-body';
   $('modal-body').scrollTop = 0;
@@ -496,7 +505,7 @@ function openModal(title, kind = 'content') {
   $('modal-youtube-link').href = '#';
   $('modal-title').textContent = title || '';
   $('modal').classList.toggle('utility', kind === 'utility');
-  $('read-progress').style.width = '0%';   // 열 때 진행바 초기화
+  YS.paintProgress($('read-progress'), null);   // 열 때 진행바 초기화
   $('modal').classList.remove('reading');
   _readLastTop = 0;
   $('modal-bd').classList.add('open');
@@ -506,9 +515,12 @@ function openModal(title, kind = 'content') {
     history.pushState({ modal: true }, '');
     _modalPushed = true;
   }
+  return _newOpen();
 }
 
 function _closeModalUI() {
+  YS.readPlace.leave();
+  _newOpen();
   $('modal').classList.remove('open');
   $('modal-bd').classList.remove('open');
   document.body.style.overflow = '';
@@ -523,10 +535,6 @@ function closeModal() {
 }
 
 /* ── 처리 큐(본편/캡처 대기 목록 · 순서 변경) ── */
-const _Q_ST = {
-  processing: '처리 중', pending: '대기', kf_retry: '캡처 재시도',
-  deferred: '재시도 예약', done: '완료', failed: '실패',
-};
 // ── 각주 제외 용어(칩 나열) — 설정 팝업의 '각주 제외' 탭 ─────────────────
 // 칩 툴팁: 각주에서 뺀 용어는 저장된 뜻(같은 표기의 다른 뜻은 남는다), 직접 입력한 용어는 모든 뜻
 function _termSenseTitle(t) { return YS.termSenseTitle(t); }
@@ -563,8 +571,23 @@ async function openQueueM() {
   openModal('영상 처리 큐', 'utility');
   $('modal-body').className = 'modal-body queue';
   try { _mqTab = localStorage.getItem('ytQueueTab') === 'offfeed' ? 'offfeed' : 'queue'; } catch (e) {}
+  // 틀은 열 때 한 번만 만든다 — 목록을 새로 그려도 입력하던 주소와 캡처·증류 선택이 남는다
+  $('modal-body').innerHTML = mqTabs() + `<div id="mq-pane-queue"><section class="m-utility-card mq-add-card">
+       <div class="m-utility-section-head"><span>새 영상 추가</span><small>YouTube URL</small></div>
+       <div class="mq-add"><input type="url" id="mq-add-url" placeholder="https://youtu.be/..."
+         oninput="mqPreviewDebounced()"><button class="mq-paste" onclick="mqPaste()" title="클립보드에서 붙여넣기">📋</button><button id="mq-add-btn" onclick="mqAdd()" disabled>추가</button></div>
+       <div class="mq-options"><button type="button" class="mq-cap-chip on" id="mq-add-capture-btn" role="switch" aria-checked="true"
+               onclick="this.classList.toggle('on'); this.setAttribute('aria-checked', this.classList.contains('on'))">캡처 포함</button>
+       <button type="button" class="mq-cap-chip on" id="mq-add-distill-btn" role="switch" aria-checked="true"
+               onclick="this.classList.toggle('on'); this.setAttribute('aria-checked', this.classList.contains('on'))">증류 포함</button></div>
+       <div class="mq-add-pv" id="mq-add-pv"></div></section>`
+    + `<p class="m-utility-note">유휴면 바로 시작하고, 이후 10분마다 본편 1건과 캡처 1건을 처리합니다.</p>`
+    + `<div id="mq-list"><div class="ch-empty">불러오는 중…</div></div></div><div id="mq-offfeed" hidden></div>`;
+  _mqPv = null;
   await loadQueueM();
 }
+/* 큐에서 영상 제목을 누르면 요약을 연다(common.js queueTitle) */
+function openQueuedSummary(itemId, title) { openSummary(itemId, title); }
 /* 큐 팝업 탭(2026-12-13, PC와 같은 키 ytQueueTab): [처리 큐] [꺼진 채널 영상] — 목록은 common.js YS.offFeed가 그린다. */
 let _mqTab = 'queue';
 function mqTabs() {
@@ -580,12 +603,17 @@ function mqSwitchTab(name) {
   loadQueueM();
 }
 async function loadOffFeedM() {
-  const body = $('modal-body');
-  if (!YS.offFeed.data) body.innerHTML = mqTabs() + '<div class="ch-empty">불러오는 중…</div>';
+  const host = $('mq-offfeed');
+  if (!YS.offFeed.data) host.innerHTML = '<div class="ch-empty">불러오는 중…</div>';
   try { await YS.offFeed.load(); }
-  catch (e) { body.innerHTML = mqTabs() + `<div class="ch-empty">불러오기 실패: ${attrEsc(e.message)}</div>`; return; }
-  body.innerHTML = mqTabs() + '<div id="mq-offfeed"></div>';
-  YS.offFeed.render($('mq-offfeed'), { onChange: () => { const t = body.querySelector('.mq-tabs'); if (t) t.outerHTML = mqTabs(); } });
+  catch (e) { host.innerHTML = `<div class="ch-empty">불러오기 실패: ${attrEsc(e.message)}</div>`; return; }
+  if (!host.isConnected) return;
+  mqPaintTabs();
+  YS.offFeed.render(host, { onChange: mqPaintTabs });
+}
+function mqPaintTabs() {
+  const t = $('modal-body').querySelector('.mq-tabs');
+  if (t) t.outerHTML = mqTabs();
 }
 let _mqPvTimer = null, _mqPv = null;
 function mqPreviewDebounced() { clearTimeout(_mqPvTimer); _mqPvTimer = setTimeout(mqPreview, 350); }
@@ -646,31 +674,22 @@ async function mqAdd() {
                           capture: $('mq-add-capture-btn').classList.contains('on'),
                           distill: $('mq-add-distill-btn').classList.contains('on')})});
   const d = await r.json();
-  if (d.ok) { $('mq-add-url').value = ''; _mqPv = null; loadQueueM(); }
+  if (d.ok) { $('mq-add-url').value = ''; $('mq-add-pv').innerHTML = ''; _mqPv = null; _mqApplyChannelPrefs(null); loadQueueM(); }
   else $('mq-add-pv').innerHTML = `<span class="mq-pv-err">${attrEsc(d.error || '등록 실패')}</span>`;
 }
 
-function mqHms(sec) { return YS.hms(sec); }
-
 async function loadQueueM() {
+  mqPaintTabs();
+  $('mq-pane-queue').hidden = _mqTab === 'offfeed';
+  $('mq-offfeed').hidden = _mqTab !== 'offfeed';
   if (_mqTab === 'offfeed') return loadOffFeedM();
-  const body = $('modal-body');
-  body.innerHTML = '<div class="ch-empty">불러오는 중…</div>';
-  YS.offFeed.load().then(() => {                 // 탭 숫자만 — 목록은 그 탭을 열 때 그린다
-    const t = body.querySelector('.mq-tabs'); if (t && _mqTab === 'queue') t.outerHTML = mqTabs();
-  }).catch(() => {});
+  const list = $('mq-list');
+  YS.offFeed.load().then(mqPaintTabs).catch(() => {});   // 탭 숫자만 — 목록은 그 탭을 열 때 그린다
   try {
     const d = await (await fetch('/queue/items')).json();
+    YS.queueBadge.set(d.waiting.length);
     const row = (v, i, movable, extraCtl = '') => {
       const ch = v.channel_name || '';   // 손으로 넣은 영상(channel_id 'manual')은 채널 칸을 비운다(2026-11-21 사용자 지시 — '수동' 글자 삭제)
-      const fmtEta = t => { const d = new Date(t * 1000);
-        return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; };
-      const bits = [];
-      if (v.status === 'deferred' && v.next_retry_at) bits.push(`${v.next_retry_at.slice(5, 16)} 재시도`);
-      if (v.eta) bits.push(`~${fmtEta(v.eta)} 시작 예정`);
-      if (v.start_sec) bits.push(`${mqHms(v.start_sec)}부터`);
-      if (v.attempt_count > 1) bits.push(`시도 ${v.attempt_count}`);
-      const extra = bits.join(' · ');
       const waitingRow = ['pending', 'kf_retry', 'deferred'].includes(v.status);
       // 캡처·증류 칩 — PC 큐와 같은 공용 표시(YS.queueFlag·queueResult)
       const canToggle = waitingRow && v.status !== 'kf_retry';
@@ -687,15 +706,13 @@ async function loadQueueM() {
           <button onclick="mqMove(${v.id},'bottom')" aria-label="맨 아래로">⤓</button>` : ''}${waitingRow ? `
           <button class="mq-del" onclick="mqCancel(${v.id})" aria-label="취소">×</button>` : ''}</span>` : '';
       return `<div class="mq-row">
-        <span class="mq-st mq-${v.status}">${i ? i + ' · ' : ''}${_Q_ST[v.status] || v.status}</span>
-        <div class="mq-main"><div class="mq-title">${attrEsc(v.title || v.yt_id)}</div>
-          <div class="mq-sub">${attrEsc([ch, extra].filter(Boolean).join(' · '))}</div>${result}</div>${ctl}</div>`;
+        <span class="mq-st mq-${v.status}">${i ? i + ' · ' : ''}${YS.queueStatus(v)}</span>
+        <div class="mq-main"><div class="mq-title">${YS.queueTitle(v)}</div>
+          <div class="mq-sub">${attrEsc([ch, YS.queueNote(v)].filter(Boolean).join(' · '))}</div>${result}</div>${ctl}</div>`;
     };
     const main = d.waiting.filter(v => v.status !== 'kf_retry');
     const kf = d.waiting.filter(v => v.status === 'kf_retry');
     let n = 0, k = 0;
-    const keepUrl = $('mq-add-url') ? $('mq-add-url').value : '';
-    const keepPv = $('mq-add-pv') ? $('mq-add-pv').innerHTML : '';
     const mainRows = main.map(v => row(v, ++n, v.status === 'pending')).join('');
     const kfRows = kf.map(v => row(v, ++k, true)).join('');
     const recentRows = d.recent.map(v => row(v, '', false,
@@ -703,23 +720,11 @@ async function loadQueueM() {
     const group = (title, count, rows, empty = '') => `<section class="mq-group">`
       + `<div class="mq-sec"><span>${title}</span><span>${count}건</span></div>`
       + (rows || `<div class="ch-empty">${empty}</div>`) + `</section>`;
-    body.innerHTML = mqTabs() + `<section class="m-utility-card mq-add-card">
-       <div class="m-utility-section-head"><span>새 영상 추가</span><small>YouTube URL</small></div>
-       <div class="mq-add"><input type="url" id="mq-add-url" placeholder="https://youtu.be/..."
-         oninput="mqPreviewDebounced()"><button class="mq-paste" onclick="mqPaste()" title="클립보드에서 붙여넣기">📋</button><button id="mq-add-btn" onclick="mqAdd()" disabled>추가</button></div>
-       <div class="mq-options"><button type="button" class="mq-cap-chip on" id="mq-add-capture-btn" role="switch" aria-checked="true"
-               onclick="this.classList.toggle('on'); this.setAttribute('aria-checked', this.classList.contains('on'))">캡처 포함</button>
-       <button type="button" class="mq-cap-chip on" id="mq-add-distill-btn" role="switch" aria-checked="true"
-               onclick="this.classList.toggle('on'); this.setAttribute('aria-checked', this.classList.contains('on'))">증류 포함</button></div>
-       <div class="mq-add-pv" id="mq-add-pv"></div></section>`
-      + `<p class="m-utility-note">유휴면 바로 시작하고, 이후 10분마다 본편 1건과 캡처 1건을 처리합니다.</p>`
-      + group('본편 대기', main.length, mainRows, '대기 중인 영상이 없습니다.')
+    list.innerHTML = group('본편 대기', main.length, mainRows, '대기 중인 영상이 없습니다.')
       + (kf.length ? group('캡처 재시도', kf.length, kfRows) : '')
       + (recentRows ? group('최근 처리', d.recent.length, recentRows) : '');
-    if (keepUrl) { $('mq-add-url').value = keepUrl; $('mq-add-pv').innerHTML = keepPv;
-      if (_mqPv) $('mq-add-btn').disabled = false; }
   } catch (e) {
-    body.innerHTML = `<div class="ch-empty">불러오기 실패: ${attrEsc(e.message)}</div>`;
+    list.innerHTML = `<div class="ch-empty">불러오기 실패: ${attrEsc(e.message)}</div>`;
   }
 }
 async function mqRequeue(id) {
@@ -796,8 +801,7 @@ function renderChannelsM(d) {
   const qline = parts.length ? parts.join(' · ') : '큐 비어있음';
   const chans = d.channels || [];
   body.querySelector('[data-set-pane="model"]').innerHTML =
-    `<p class="m-utility-note">새 영상의 요약은 슬롯이 돌아가며 맡고, 캡처 해설은 순서대로 폴백합니다.</p>`
-    + `<div class="msel-host" id="model-selector"></div>` + `<div class="ch-queue">${esc(qline)}</div>`;
+    `<div class="msel-host" id="model-selector"></div>` + `<div class="ch-queue">${esc(qline)}</div>`;
   // 채널 목록(로고·검색·자동>캡처>증류 스위치)은 PC·모바일 공용 channel-list.js가 그린다.
   // 다시 그릴 때(새로고침 응답) 검색어·포커스가 날아가지 않게 칸은 한 번만 만든다.
   const pane = body.querySelector('[data-set-pane="channels"]');
@@ -910,18 +914,39 @@ async function toggleSummaryReadM(btn) {
     const item = ALL.find(i => i.item_id === _summaryItemId);
     if (item) item.is_read = next;
     _setSummaryReadUIM(next);
-    applyFilter();
+    applyFilter({ keep: true });
     // 읽음 표시 = 다 봤다는 뜻이므로 목록으로 돌아간다. 안읽음 되돌리기는 닫지 않는다.
     if (next) closeModal();
   } catch (e) {
-    console.warn('[read] 상태 변경 실패', e);
+    YS.toast('읽음 상태를 바꾸지 못했습니다');
   } finally {
     btn.disabled = false;
   }
 }
 
+/* 요약 본문 그리기 — 열 때와 구간을 고친 뒤 공통 */
+function _drawSummaryM() {
+  const body = $('modal-body');
+  body.innerHTML = YS.renderMarkdown(_summaryMd);
+  YS.applyTitleTranslation(body, _titleKoM);  // 제목은 번역본, 원문은 아래 병기
+  YS.stripSummaryPopupChrome(body);           // '핵심 내용' 머리말·목차는 팝업에서 생략
+  YS.pinMetaToHead(body);                     // 메타 칩 줄도 상단 고정 영역에(PC와 같다)
+  YS.setupStickySummarySections(body);        // 소제목은 해당 h3 섹션 안에서만 고정
+  YS.termNotesToTips(body);                   // 각주 → 용어 툴팁(화면 전용, 블로그·파일은 각주 유지)
+  YS.decoratePeople(body);                    // 인명 클릭 소개(토스트)
+  YS.attachSummaryNotes(body, _summaryItemId);
+  _attachSectionEditorsM(body);
+  body.querySelectorAll(_FADE).forEach(_paintFade);
+}
+/* 가로로 넘치는 제목·원제·메타 줄은 끝을 흐려 더 있음을 알린다(2026-12-31). 끝까지 밀면 걷힌다. */
+const _FADE = '.sum-head-sticky h1, .sum-head-sticky .sum-title-orig, .sum-head-sticky > .ys-meta';
+function _paintFade(el) { el.classList.toggle('fade-end', el.scrollWidth - el.clientWidth - el.scrollLeft > 4); }
+$('modal-body').addEventListener('scroll', e => { if (e.target !== $('modal-body') && e.target.matches(_FADE)) _paintFade(e.target); },
+  { passive: true, capture: true });
+window.addEventListener('resize', () => $('modal-body').querySelectorAll(_FADE).forEach(_paintFade));
+
 async function openSummary(itemId, title) {
-  openModal(title);
+  const ctl = openModal(title);
   $('fs-ctrl').hidden = false;   // 요약에서만 글자크기 조절 노출
   $('font-ctrl').hidden = false;
   _applyReaderFs();
@@ -934,10 +959,11 @@ async function openSummary(itemId, title) {
   _setDistillUI(null);
   try {
     const [d] = await Promise.all([
-      YS.apiSummaryContent(itemId),
+      YS.apiSummaryContent(itemId, { signal: ctl.signal }),
       YS.ensureReaderAssets(),
       YS.ensureTermExclusions(),      // 제외 용어를 렌더 전에 확보
     ]);
+    if (ctl !== _openCtl) return;
     if (d.error) {
       $('modal-body').textContent = '오류: ' + d.error;
     } else {
@@ -945,23 +971,17 @@ async function openSummary(itemId, title) {
       YS.setSummaryNotes(itemId, d.notes);
       _titleKoM = d.title_ko || '';
       $('modal-body').className = 'modal-body markdown';
-      $('modal-body').innerHTML = YS.renderMarkdown(_summaryMd);
-      YS.applyTitleTranslation($('modal-body'), d.title_ko);  // 제목은 번역본, 원문은 아래 병기
-      YS.stripSummaryPopupChrome($('modal-body'));            // '핵심 내용' 머리말·목차는 팝업에서 생략
-      YS.pinMetaToHead($('modal-body'));                      // 메타 칩 줄도 상단 고정 영역에(PC와 같다)
-      YS.setupStickySummarySections($('modal-body'));         // 소제목은 해당 h3 섹션 안에서만 고정
-      YS.termNotesToTips($('modal-body'));              // 각주 → 용어 툴팁(화면 전용, 블로그·파일은 각주 유지)
-      YS.decoratePeople($('modal-body'));                 // 인명 클릭 소개(토스트)
-      YS.attachSummaryNotes($('modal-body'), itemId);
-      _attachSectionEditorsM($('modal-body'));
+      _drawSummaryM();
       $('modal-youtube-link').href = d.webpage_url || '#';
       $('modal-youtube-link').hidden = !d.webpage_url;
       _setSummaryReadUIM(d.is_read);
       _setPubBtnM(d.blog_url, d.blog);
       _setDistillUI(d.distill);
       $('summary-actions').hidden = !_summaryMd;
+      YS.landSummary($('modal-body'), itemId);                // 검색한 단어 또는 읽던 자리로
     }
   } catch (e) {
+    if (ctl !== _openCtl) return;                             // 다른 영상을 열었거나 닫았다
     $('modal-body').textContent = '오류: ' + e.message;
   }
 }
@@ -1049,18 +1069,10 @@ function _attachSectionEditorsM(rootEl) {
     onSaved: (content, blog) => {
       _summaryMd = content || _summaryMd;
       if (blog && _blogUrl) _setPubBtnM(_blogUrl, blog);
-      const body = $('modal-body');
-      const top = body.scrollTop;
-      body.innerHTML = YS.renderMarkdown(_summaryMd);
-      YS.applyTitleTranslation(body, _titleKoM);
-      YS.stripSummaryPopupChrome(body);
-      YS.pinMetaToHead(body);
-      YS.setupStickySummarySections(body);
-      YS.termNotesToTips(body);              // 각주 → 용어 툴팁(화면 전용, 블로그·파일은 각주 유지)
-      YS.decoratePeople(body);                 // 인명 클릭 소개(토스트)
-      YS.attachSummaryNotes(body, _summaryItemId);
-      _attachSectionEditorsM(body);
-      body.scrollTop = top;
+      const place = YS.readPlace.get($('modal-body'));
+      _drawSummaryM();
+      YS.markWords($('modal-body'), YS.itemSearch.words());
+      YS.readPlace.restore($('modal-body'), place);
       if (typeof loadHistory === 'function') loadHistory(true);
     },
   });
@@ -1075,12 +1087,14 @@ async function updateBlogPostM(btn) {
   if (!_summaryMd || !_summaryItemId) return;
   if (!await YS.askConfirm({ title: '블로그 글 수정', message: '발행된 글을 지금 요약·메모로 수정할까요? (주소는 그대로입니다)', ok: '수정' })) return;
   const lbl = btn.querySelector('.action-label');
-  const { html, title } = YS.mdToBloggerHtml(_summaryMd, { translatedTitle: _titleKoM, people: await YS.blogPeople(_summaryItemId) });
+  const itemId = _summaryItemId;             // 기다리는 사이 다른 영상을 열어도 처음 누른 글만 고친다
+  const { html, title } = YS.mdToBloggerHtml(_summaryMd, { translatedTitle: _titleKoM, people: await YS.blogPeople(itemId) });
   btn.disabled = true; lbl.textContent = '수정 중…';
   try {
     const r = await fetch('/history/publish-blog', {method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({item_id:_summaryItemId, mode:'update', html, title})});
+      body: JSON.stringify({item_id: itemId, mode:'update', html, title})});
     const d = await r.json();
+    if (itemId !== _summaryItemId) return;
     if (d && d.status === 'updated') {
       _setPubBtnM(d.url || _blogUrl, d.blog);
       if (typeof loadHistory === 'function') loadHistory(true);
@@ -1088,22 +1102,30 @@ async function updateBlogPostM(btn) {
     }
     lbl.textContent = d && d.code === 'not_configured' ? '연동 미설정' : '수정 실패';
     btn.className = 'summary-action-btn primary err'; console.warn('[blog]', d);
-  } catch (e) { lbl.textContent = '수정 실패'; btn.className = 'summary-action-btn primary err'; }
-  setTimeout(() => _setPubBtnM(_blogUrl, _blogStateM), 2200);
+  } catch (e) {
+    if (itemId !== _summaryItemId) return;
+    lbl.textContent = '수정 실패'; btn.className = 'summary-action-btn primary err';
+  }
+  setTimeout(() => { if (itemId === _summaryItemId) _setPubBtnM(_blogUrl, _blogStateM); }, 2200);
 }
 // 발행한 블로그 글 삭제(2026-10-19) — 지우면 '블로그 발행' 상태로 돌아간다.
 async function deleteBlogPostM(btn) {
   if (!_summaryItemId || !_blogUrl) return;
   if (!await YS.askConfirm({ title: '블로그 글 삭제', message: '블로그에서 이 글을 삭제할까요? (공개된 글이 지워지고 되돌릴 수 없습니다)', ok: '삭제', danger: true })) return;
   const lbl = btn.querySelector('.action-label');
+  const itemId = _summaryItemId;
   btn.disabled = true; lbl.textContent = '삭제 중…';
   try {
-    const d = await YS.apiDeleteBlog(_summaryItemId);
+    const d = await YS.apiDeleteBlog(itemId);
+    if (itemId !== _summaryItemId) return;
     if (d && d.status === 'deleted') { _setPubBtnM(''); if (typeof loadHistory === 'function') loadHistory(true); return; }
     lbl.textContent = d && d.code === 'not_configured' ? '연동 미설정' : '삭제 실패';
     btn.className = 'summary-action-btn primary err'; console.warn('[blog]', d);
-  } catch (e) { lbl.textContent = '삭제 실패'; btn.className = 'summary-action-btn primary err'; }
-  setTimeout(() => _setPubBtnM(_blogUrl, _blogStateM), 2200);
+  } catch (e) {
+    if (itemId !== _summaryItemId) return;
+    lbl.textContent = '삭제 실패'; btn.className = 'summary-action-btn primary err';
+  }
+  setTimeout(() => { if (itemId === _summaryItemId) _setPubBtnM(_blogUrl, _blogStateM); }, 2200);
 }
 async function publishToBlog(btn) {
   // 이미 발행된 글은 '보기 / 수정' 선택 메뉴를 띄운다.
@@ -1120,18 +1142,23 @@ async function publishToBlog(btn) {
   if (!_summaryMd || !_summaryItemId) return;
   if (!await YS.askConfirm({ title: '블로그 발행', message: '블로그스팟에 바로 발행할까요? (초안이 아니라 즉시 공개됩니다)', ok: '발행' })) return;
   const lbl = btn.querySelector('.action-label');
-  const { html, title } = YS.mdToBloggerHtml(_summaryMd, { translatedTitle: _titleKoM, people: await YS.blogPeople(_summaryItemId) });
+  const itemId = _summaryItemId, titleKo = _titleKoM;
+  const { html, title } = YS.mdToBloggerHtml(_summaryMd, { translatedTitle: titleKo, people: await YS.blogPeople(itemId) });
   btn.disabled = true; lbl.textContent = '…';
   try {
-    const d = await YS.apiPublishBlog(_summaryItemId, _titleKoM || title, html);
+    const d = await YS.apiPublishBlog(itemId, titleKo || title, html);
+    if (itemId !== _summaryItemId) return;
     if (d && (d.status === 'ok' || d.status === 'exists')) { _setPubBtnM(d.url, d.blog); if (typeof loadHistory === 'function') loadHistory(true); return; }
     lbl.textContent = d && d.code === 'not_configured' ? '연동 미설정' : '발행 실패'; btn.className = 'summary-action-btn primary err'; console.warn('[blog]', d);
-  } catch (e) { lbl.textContent = '발행 실패'; btn.className = 'summary-action-btn primary err'; }
-  setTimeout(() => _setPubBtnM(''), 2200);
+  } catch (e) {
+    if (itemId !== _summaryItemId) return;
+    lbl.textContent = '발행 실패'; btn.className = 'summary-action-btn primary err';
+  }
+  setTimeout(() => { if (itemId === _summaryItemId) _setPubBtnM(''); }, 2200);
 }
 
 async function openTranscript(itemId, title) {
-  openModal(title);
+  const ctl = openModal(title);
   $('fs-ctrl').hidden = true;   // 전사 보기엔 글자크기 조절 숨김(요약 전용)
   $('font-ctrl').hidden = true;
   $('summary-actions').hidden = true;
@@ -1140,31 +1167,45 @@ async function openTranscript(itemId, title) {
   try {
     const r = await fetch('/history/text', {
       method: 'POST', headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({ item_id: itemId })
+      body: JSON.stringify({ item_id: itemId }), signal: ctl.signal,
     });
     const d = await r.json();
+    if (ctl !== _openCtl) return;
     if (d.error) {
       $('modal-body').textContent = '오류: ' + d.error;
     } else {
       $('modal-body').className = 'modal-body transcript';
-      $('modal-body').textContent = d.text || '';
+      YS.showTranscript($('modal-body'), d.text || '');
     }
   } catch (e) {
+    if (ctl !== _openCtl) return;
     $('modal-body').textContent = '오류: ' + e.message;
   }
 }
 
-/* 아주 가벼운 markdown 렌더러 (요약 표시용) */
-// 마크다운 렌더링은 공유 모듈(YS.renderMarkdown, marked.js 기반)로 일원화.
-// 수제 파서 제거 → index/summary와 동일 엔진으로 표·이스케이프 처리 일치.
-function mdToHtml(src) { return YS.renderMarkdown(src); }
-
-/* ── 검색 디바운스 ── */
+/* ── 검색 — 범위 줄(제목·채널 / 요약 본문 / 전체 전사 / 내 메모)은 검색창을 누르거나 검색어가 있을 때만 보인다 ── */
 let searchTimer;
-$('q').addEventListener('input', () => {
+function searchM() {
   clearTimeout(searchTimer);
-  searchTimer = setTimeout(applyFilter, 180);
+  searchTimer = setTimeout(() => YS.itemSearch.run($('q').value, _searchScope, () => applyFilter()), _searchScope === 'title' ? 180 : 350);
+}
+function _paintScopeM() {
+  $('q-scope').hidden = !($('q').value.trim() || document.activeElement === $('q'));
+  $('q-scope').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.scope === _searchScope)));
+}
+$('q-scope').innerHTML = YS.SEARCH_SCOPES.map(([v, t]) => `<button type="button" data-scope="${v}">${t}</button>`).join('');
+$('q-scope').addEventListener('mousedown', e => e.preventDefault());   // 누르는 동안 검색창 포커스·키보드를 지킨다
+$('q-scope').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  _searchScope = b.dataset.scope;
+  _saveUnread();
+  _paintScopeM();
+  searchM();
 });
+$('q').addEventListener('input', () => { _paintScopeM(); searchM(); });
+$('q').addEventListener('focus', _paintScopeM);
+$('q').addEventListener('blur', _paintScopeM);
 
 /* ── 무한 스크롤 ── */
 const io = new IntersectionObserver(entries => {
@@ -1198,6 +1239,7 @@ window.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); 
 
 /* ── 진입 시 자동 fetch ── */
 loadHistory();
+YS.queueBadge.start();               // 큐 버튼의 대기 건수
 
 /* ── 페이지 가시화 시 자동 새로고침 (다른 탭에서 돌아올 때) ── */
 let lastRefresh = Date.now();
@@ -1208,11 +1250,18 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+/* 내보내기 메뉴(2026-12-31) — PC와 같다. X 표지는 PC에서만. 진행·결과는 버튼 글자로 알린다. */
+function openExportMenuM(btn) {
+  YS.openCardMenu(btn, [
+    { label: 'HTML 파일로 보내기', onClick: () => exportSummaryHtmlM(btn) },
+    { label: 'X 아티클 본문 복사', onClick: () => copySummaryForXM(btn) },
+  ]);
+}
+
 /* 요약을 HTML 파일 하나로 내보내기(2026-11-17) — 아는 사람에게 보내는 용도. 만들기는 공용 YS.exportSummaryFile. */
 async function exportSummaryHtmlM(btn) {
   if (!_summaryMd) return;
   const label = btn && btn.querySelector('.action-label');
-  const orig = label ? label.textContent : '';
   if (btn) btn.disabled = true;
   if (label) label.textContent = '만드는 중…';
   let done = '';
@@ -1225,10 +1274,9 @@ async function exportSummaryHtmlM(btn) {
   }
   if (btn) btn.disabled = false;
   if (label) {
-    label.textContent = done || orig;
-    if (done) setTimeout(() => { label.textContent = orig; }, 2200);
+    label.textContent = done || '내보내기';
+    if (done) setTimeout(() => { label.textContent = '내보내기'; }, 2200);
   }
-  // 좁은 폰에선 글자가 숨으므로 색으로도 알린다
   if (btn && (done === '보냈습니다' || done === '저장했습니다')) {
     btn.classList.add('done'); setTimeout(() => btn.classList.remove('done'), 2200);
   } else if (btn && done) {
@@ -1247,5 +1295,5 @@ async function copySummaryForXM(btn) {
   btn.classList.toggle('done', ok);
   btn.classList.toggle('err', !ok);
   label.textContent = ok ? '복사됨' : '복사 실패';
-  btn._t = setTimeout(() => { btn.classList.remove('done', 'err'); label.textContent = 'X 아티클 복사'; }, 1800);
+  btn._t = setTimeout(() => { btn.classList.remove('done', 'err'); label.textContent = '내보내기'; }, 1800);
 }

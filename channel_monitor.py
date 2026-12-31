@@ -143,12 +143,12 @@ def process_video(v: dict, prompt: str, *, skip_claude: bool = False,
         raise RuntimeError(f"요약 실패: {summary_err}")
 
     # 캡처(동기) — 요약은 이미 저장됨. 실패해도 항목은 완료(요약이 본체), systemic 여부만 표시
-    kf_note, kf_systemic, kf_permanent, kf_blocked = "", False, False, ""
+    kf_note, kf_systemic, kf_permanent, kf_blocked, no_capture = "", False, False, "", ""
     # 캡처 포함 여부: 영상 단위 지정 > 채널 설정 > 기본 포함(큐 밖 호출은 종전대로)
     if not db.capture_enabled_for(v):
         log("[kf] 캡처 제외 설정 — 건너뜀")
         return {"txt_path": txt_path, "kf_note": "", "kf_systemic": False,
-                "kf_permanent": False, "kf_skipped": True}
+                "kf_permanent": False, "kf_skipped": True, "no_capture": "설정 제외"}
     try:
         kf_body = {"txt_path": txt_path, "url": url}
         if capture_models is not None:
@@ -157,7 +157,9 @@ def process_video(v: dict, prompt: str, *, skip_claude: bool = False,
             kf_body["skip_claude"] = True
             kf_body["mode"] = "grok"
         kf = requests.post(f"{cm_base.BASE}/keyframes", json=kf_body, timeout=cm_base.KF_TIMEOUT).json()
-        if not kf.get("ok"):
+        if kf.get("ok"):
+            no_capture = _no_capture(kf)
+        else:
             kf_note = str(kf.get("reason") or "실패")
             emsg = str(kf.get("error") or "")
             # 비전 호출 실패 + 장애 신호일 때만 systemic (다운로드 403 등과 구분). 한도·인증은 풀린 뒤 다시 한다.
@@ -167,15 +169,23 @@ def process_video(v: dict, prompt: str, *, skip_claude: bool = False,
             # 멤버십 전용 전환·삭제·비공개는 다시 받아도 결과가 같다 → 재시도 대상에서 제외.
             # (수집 당시엔 공개였다가 나중에 멤버십으로 돌리는 채널이 있어 캡처만 실패한다)
             kf_permanent = bool(cm_detect._META_PERMANENT_RE.search(emsg))
+            no_capture = "영상 비공개 전환" if kf_permanent else _no_capture(kf)
             if kf_permanent:
                 log(f"[kf] 캡처 불가(영구 사유, 재시도 안 함): {emsg[:110]}")
             else:
                 log(f"[kf] 캡처 스킵/실패: {kf_note} {emsg[:120]}")
     except Exception as e:
-        kf_note = "오류"
+        kf_note, no_capture = "오류", "판정 실패"
         log(f"[kf] 캡처 오류(요약은 유지): {e}")
     return {"txt_path": txt_path, "kf_note": kf_note, "kf_systemic": kf_systemic,
-            "kf_permanent": kf_permanent, "kf_blocked": kf_blocked}
+            "kf_permanent": kf_permanent, "kf_blocked": kf_blocked, "no_capture": no_capture}
+
+
+def _no_capture(kf: dict) -> str:
+    """/keyframes 응답 → 캡처가 0장인 까닭(큐 화면용). 캡처가 있으면 빈 값."""
+    if kf.get("ok"):
+        return "" if kf.get("n_frames") else "적합한 화면 없음"
+    return "영상 받기 실패" if kf.get("reason") in ("download_failed", "no_url") else "판정 실패"
 
 
 def process_capture_only(txt_path: str, url: str, *, capture_models=None) -> dict:
@@ -270,7 +280,9 @@ def _drain_kf_retry_one() -> None:
     try:
         kf = process_capture_only(txt_path, v["url"])
         if kf.get("ok"):
-            db.queue_set_status(v["id"], "done", reason="캡처 재시도 성공")
+            no_capture = _no_capture(kf)
+            db.queue_set_status(v["id"], "done",
+                                reason=db.NO_CAPTURE + no_capture if no_capture else "캡처 재시도 성공")
             # 성공은 텔레그램으로 알리지 않는다(2026-11-19 사용자 지시) — 로그만
             log(f"[kf-retry] 성공: {title} (n_frames={kf.get('n_frames')})")
         else:
@@ -287,7 +299,7 @@ def _drain_kf_retry_one() -> None:
                 log(f"[kf-retry] 캡처 불가(영구 사유): {emsg[:110]}")
                 cm_notify.notify(f"ℹ️ 캡처 불가 — 멤버십/비공개 전환된 영상\n{head}\n{v['url']}")
             else:
-                db.queue_set_status(v["id"], "done", reason=f"캡처 재시도 실패(포기): {rz}")
+                db.queue_set_status(v["id"], "done", reason=db.NO_CAPTURE + _no_capture(kf))
                 log(f"[kf-retry] 재시도 실패 → 캡처 포기: {rz} {emsg[:120]}")
                 cm_notify.notify(f"⚠️ 캡처 재시도 실패(포기)\n{head}\n{rz}\n{v['url']}")
     except Exception as e:
@@ -352,7 +364,8 @@ def _drain_main_one() -> None:
             # 요약은 끝났고 캡처는 다음 주기에 다시 한다 — 최종 결과(포기)만 알린다
             log(f"[drain] 캡처 재시도 예약: {title} ({kf_note})")
         else:
-            db.queue_set_status(v["id"], "done")
+            no_capture = res.get("no_capture")
+            db.queue_set_status(v["id"], "done", reason=db.NO_CAPTURE + no_capture if no_capture else "")
             # 성공은 텔레그램으로 알리지 않는다(2026-11-19 사용자 지시). 캡처가 다시 해 볼 수 없게
             # 실패한 경우만 알린다(요약은 완료).
             if kf_note:

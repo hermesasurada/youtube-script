@@ -5,7 +5,7 @@ const path = require('path');
 const assert = require('node:assert/strict');
 const base = path.resolve(__dirname, '..');
 (async () => {
-  const browser = await chromium.launch({headless: true});
+  const browser = await chromium.launch({headless: true, ...(process.env.PW_CHANNEL ? {channel: process.env.PW_CHANNEL} : {})});
   try {
     const page = await browser.newPage({viewport: {width: 1100, height: 800}});
     const notes = {};

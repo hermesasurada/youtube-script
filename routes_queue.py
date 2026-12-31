@@ -47,6 +47,13 @@ def queue_items():
     return yt_core._json(yt_queue._attach_queue_eta(db.queue_overview()))
 
 
+@app.route("/queue/count")
+def queue_count():
+    """큐 버튼에 붙일 대기 건수(처리 중 포함, 끝난 것 제외)."""
+    n = db.queue_counts()
+    return yt_core._json({"waiting": sum(n.get(s, 0) for s in ("processing", "pending", "kf_retry", "deferred"))})
+
+
 @app.route("/queue/items", methods=["POST"])
 def queue_add():
     data = request.get_json(force=True) or {}

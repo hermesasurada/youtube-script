@@ -63,7 +63,7 @@ _LOOPBACK = {"127.0.0.1", "::1"}
 _REMOTE_DATA_ALLOWED = {
     "/health",
     "/summary/note", "/summary/section",
-    "/history", "/history/text", "/history/mark_read", "/history/item", "/summary/content",
+    "/history", "/history/search", "/history/text", "/history/mark_read", "/history/item", "/summary/content",
     "/history/distill",   # 영상별 증류 포함/제외(원격에서도 조정 가능)
     "/history/bookmark",  # 영상 북마크 토글(원격에서도 가능)
     "/history/publish-blog",  # 블로그스팟 발행(원격에서도 — 폰에서 읽고 바로 올린다)

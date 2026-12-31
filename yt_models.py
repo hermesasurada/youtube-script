@@ -142,12 +142,16 @@ def _capture_order(summary_path: str | None) -> list[str]:
     캡처 전용 설정은 두지 않는다(2026-09-23 사용자 지시: 요약 모델이 캡처까지 맡는다).
     이미지 입력이 안 되는 모델은 건너뛰고, 하나도 없으면 기본 비전 모델을 쓴다.
     """
-    import kf_base
     try:
         slots = [x["model"] for x in db.get_monitor_summary_slots()["slots"]]
     except Exception:
         slots = []
-    first = _summary_model_of(summary_path, slots)
+    return _capture_models(_summary_model_of(summary_path, slots), slots)
+
+
+def _capture_models(first: str | None, slots: list[str]) -> list[str]:
+    """요약한 모델(first)과 요약 슬롯 → 캡처에 실제로 부를 모델 순서."""
+    import kf_base
     order = list(dict.fromkeys(([first] if first else []) + slots))
     # 비전 티어 Opus → Sonnet(2026-11-09 사용자 승인, 포탈 LLM 이력 분석: Opus 캡처 건당 약 16만 토큰·7일 캐시 쓰기 7.3M).
     # 요약이 Opus여도 캡처는 kr.VISION_CLAUDE_MODEL(기본 Sonnet 5.5)로 한다. 되돌리기: YT_VISION_OPUS_TO="" 로 재시작.
@@ -171,11 +175,40 @@ def _monitor_model_payload() -> dict:
         "reasoning_options": _monitor_reasoning_options(),
         "slot_limits": {"min": llm_gateway.MIN_SUMMARY_SLOTS, "max": llm_gateway.MAX_SUMMARY_SLOTS},
         "model_notes": _monitor_model_notes(),
+        "model_path": _monitor_model_path(summary),
         **_transcribe_payload(),
         "title_model": yt_titles._title_tr_setting()[0],
         "title_effort": yt_titles._title_tr_setting()[1],
         **_name_model_payload(),
     }
+
+
+def _monitor_model_path(summary: dict) -> list[dict]:
+    """다음 영상이 실제로 탈 모델 순서 — 설정 창 맨 위에 그대로 보인다(2026-12-31).
+
+    설명문이 실제 동작과 어긋나 있었다('요약한 모델이 캡처도 맡는다' ↔ Opus 요약의 캡처는 Sonnet).
+    그래서 문장이 아니라 실행 코드와 같은 함수(_capture_models 등)로 만든다.
+    """
+    import yt_asr
+    efforts = {o["value"]: o["label"] for o in _monitor_reasoning_options() if o["value"] != "default"}
+
+    def named(model: str, effort: str | None) -> str:
+        return _model_label(model) + (f" · {efforts[effort]}" if effort in efforts else "")
+
+    slots = summary["slots"]
+    at = summary["next_index"] % len(slots) if slots else 0
+    turn = slots[at:] + slots[:at]
+    models = [x["model"] for x in turn]
+    default, names = _name_default_choice(), db.get_name_models()
+    people = [named(v["model"] or default["model"], v["effort"] if v["model"] else default.get("effort"))
+              for v in (names["detect"], names["lookup"])]
+    return [
+        {"label": "전사", "steps": [yt_asr.label_of(v) for v in db.get_transcribe_slots()]},
+        {"label": "요약", "steps": [named(x["model"], x["effort"]) for x in turn]},
+        {"label": "캡처", "steps": [_model_label(m) for m in _capture_models(models[0] if models else None, models)]},
+        {"label": "인명", "steps": people[:1] if people[0] == people[1]
+         else [f"판별 {people[0]}", f"검색 {people[1]}"]},
+    ]
 
 
 def _transcribe_payload() -> dict:
@@ -244,7 +277,8 @@ def _monitor_model_notes() -> list[dict[str, str]]:
     """모델 선택기 아래 '예외 규칙' — 순번과 다르게 도는 경로를 알려 준다(읽기 전용)."""
     return [
         {"rule": "캡처",
-         "detail": "그 영상을 요약한 모델이 캡처도 맡고, 실패하면 요약 슬롯 순서로 넘긴다. "
+         "detail": "그 영상을 요약한 모델이 먼저 맡고, 실패하면 요약 슬롯 순서로 넘긴다. "
+                   "Opus 차례는 Sonnet이 대신하고, 이미지를 못 보는 Gemini는 건너뛴다. "
                    "추론 수준은 쓰지 않는다 — 같은 프레임을 low·high로 판정해 보니 "
                    "유지·소제목 배정이 모두 같았고 시간만 늘었다(2026-09-23)."},
         {"rule": "Grok 문체 보정",

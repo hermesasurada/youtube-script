@@ -523,6 +523,64 @@ def search(q: str, limit: int = 500, unread_only: bool = False) -> list[dict]:
     return [db._apply_channel_title(db._row_to_history_item(r), titles) for r in rows]
 
 
+SEARCH_SCOPES = ("summary", "transcript", "notes")
+_SNIPPET_BEFORE, _SNIPPET_CHARS = 40, 150
+# 요약 md에서 화면에 글로 보이지 않는 부분 — 표식 주석, 캡처 묶음(파일 경로에 제목이 들어 있다)
+_SUMMARY_NOISE_RE = re.compile(r"<!--.*?-->|<div class=\"kf-strip\">.*?</div>|<[^>]+>", re.S)
+_SUMMARY_BODY_RE = re.compile(r"^## .*(?:한눈 요약|핵심)", re.M)
+
+
+def _summary_text(md: str) -> str:
+    """요약 md → 검색할 글. 제목·업로더가 든 메타정보 표는 '제목·채널' 검색의 몫이라 뺀다."""
+    body = db._SUMMARY_BODY_RE.search(md)
+    text = db._SUMMARY_NOISE_RE.sub(" ", md[body.start():] if body else md)
+    return re.sub(r"\*\*|^#+ |^[-*] |\\(?=[*_~$\[\]()#`>-])", "", text, flags=re.M)
+
+
+def _snippet(text: str, pos: int) -> str:
+    start = max(0, pos - _SNIPPET_BEFORE)
+    cut = " ".join(text[start:start + _SNIPPET_CHARS].split())
+    return ("…" if start else "") + cut + ("…" if start + _SNIPPET_CHARS < len(text) else "")
+
+
+def search_text(q: str, scope: str) -> dict[int, str]:
+    """본문 검색 → {item_id: 일치한 자리의 문장 일부}. 단어를 모두 포함한 글만(순서 무관, 영문 대소문자 무시).
+
+    FTS가 아니라 부분 일치로 찾는다 — items_fts는 낱말 첫머리만 맞아 '전력'으로 '화력전력'을 놓쳤다
+    (2026-12-31 실측 699편 vs 722편). 전체를 훑어도 0.1초 남짓이다.
+    """
+    q = " ".join((q or "").lower().split())
+    if not q or scope not in db.SEARCH_SCOPES:
+        return {}
+    words = q.split()
+    conn = db._conn()
+    if scope == "transcript":
+        cond = " AND ".join("instr(lower(transcript), ?) > 0" for _ in words)
+        rows = conn.execute(
+            f"""SELECT id, n, substr(t, max(1, p - ?), ?) AS cut, p FROM (
+                  SELECT rowid AS id, transcript AS t, length(transcript) AS n,
+                         coalesce(nullif(instr(lower(transcript), ?), 0), instr(lower(transcript), ?)) AS p
+                    FROM items WHERE {cond})""",
+            (_SNIPPET_BEFORE, _SNIPPET_CHARS, q, words[0], *words))
+        return {r["id"]: ("…" if r["p"] - _SNIPPET_BEFORE > 1 else "") + " ".join(r["cut"].split())
+                + ("…" if r["p"] - _SNIPPET_BEFORE + _SNIPPET_CHARS <= r["n"] else "") for r in rows}
+    if scope == "summary":
+        cond = " AND ".join("instr(lower(summary), ?) > 0" for _ in words)
+        rows = ((r["id"], db._summary_text(r["body"])) for r in conn.execute(
+            f"SELECT rowid AS id, summary AS body FROM items WHERE {cond}", words))
+    else:
+        rows = ((r["id"], r["body"]) for r in conn.execute(
+            """SELECT i.rowid AS id, group_concat(n.body, ' / ') AS body FROM summary_notes n
+                 JOIN items i ON i.md_path = n.md_path WHERE n.body <> '' GROUP BY i.rowid"""))
+    out = {}
+    for item_id, text in rows:
+        low = text.lower()
+        if all(w in low for w in words):
+            pos = low.find(q)
+            out[item_id] = db._snippet(text, pos if pos >= 0 else low.find(words[0]))
+    return out
+
+
 def mark_read(md_path: str, is_read: bool = True) -> bool:
     """읽음/안읽음 토글. 해당 항목이 없으면 False."""
     md_path = os.path.realpath(md_path)

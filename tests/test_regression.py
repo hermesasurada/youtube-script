@@ -132,14 +132,14 @@ def test_summary_popup_sticky_sections_are_wired_for_desktop_and_mobile():
     # 소제목이 flex면 제목 속 인명 표기가 칸으로 갈라진다(2026-12-31, 'Anthropic의 역전, 젠슨 황  의 11일 퇴진')
     ribbon = re.search(r"\.sum-md h3,\.md-body h3,\.markdown h3\{([^}]*)\}", common_js).group(1)
     assert "flex" not in ribbon
-    # 일반·몰입형·구간 편집 후 재렌더 — 본문을 다시 그리는 모든 경로에서 부른다
-    assert desktop_js.count("YS.setupStickySummarySections") == 3
-    # 모바일은 최초 렌더 + 구간 편집 후 재렌더
-    assert mobile_html.count("YS.setupStickySummarySections") == 2
+    # 본문을 그리는 곳은 화면마다 한 함수뿐이다(PC _parseSummary·_dressSummary, 폰 _drawSummaryM — 2026-12-31)
+    assert desktop_js.count("YS.setupStickySummarySections") == 1
+    assert mobile_html.count("YS.setupStickySummarySections") == 1
+    assert desktop_js.count("YS.renderMarkdown(_summaryMd)") == mobile_html.count("YS.renderMarkdown(_summaryMd)") == 1
     # 메타 칩 줄도 고정 영역에 — 소제목 고정을 다시 거는 모든 경로에서 함께 옮긴다(PC 2026-11-21, 폰 2026-11-27)
     assert "function pinMetaToHead(rootEl)" in common_js
-    assert desktop_js.count("YS.pinMetaToHead") == 3
-    assert mobile_html.count("YS.pinMetaToHead") == 2
+    assert desktop_js.count("YS.pinMetaToHead") == 1
+    assert mobile_html.count("YS.pinMetaToHead") == 1
     mobile_css = open(os.path.join(project, "static/css/mobile.css"), encoding="utf-8").read()
     assert ".sum-head-sticky > .ys-meta" in mobile_css and "flex-wrap: nowrap" in mobile_css
 
@@ -2976,13 +2976,16 @@ def test_summary_html_file_export_is_wired_on_both_surfaces():
     assert "_blobToDataUrl" in common and "ys-kf-style" in common        # 이미지·주입 스타일까지 담는다
     pc_html = open(os.path.join(root, "templates/index.html"), encoding="utf-8").read()
     m_html = open(os.path.join(root, "templates/mobile.html"), encoding="utf-8").read()
-    assert 'onclick="exportSummaryHtml(this)"' in pc_html and 'onclick="exportSummaryHtmlM(this)"' in m_html
+    # 내보내기 메뉴 하나에 묶었다(2026-12-31)
+    assert 'onclick="openExportMenu(this)"' in pc_html and 'onclick="openExportMenuM(this)"' in m_html
+    assert "onClick: () => exportSummaryHtml(btn)" in _read_src(root, "static/js/index.js")
+    assert "onClick: () => exportSummaryHtmlM(btn)" in _read_src(root, "templates/mobile.html")
     assert "async function exportSummaryHtml(" in _read_src(root, "static/js/index.js")
     assert "async function exportSummaryHtmlM(" in _read_src(root, "templates/mobile.html")
 
 
 def test_summary_x_article_copy_is_wired():
-    """X 아티클용 복사(2026-12-14) — PC 요약 하단 좌측 버튼, 블로그와 같은 본문을 X가 받는 서식으로만."""
+    """X 아티클용 복사(2026-12-14) — 요약 하단 '내보내기' 메뉴(2026-12-31), 블로그와 같은 본문을 X가 받는 서식으로만."""
     root = os.path.dirname(os.path.abspath(app.__file__))
     common = open(os.path.join(root, "static/js/common.js"), encoding="utf-8").read()
     assert "    mdToXArticle,\n    copyRich,\n" in common
@@ -2992,11 +2995,12 @@ def test_summary_x_article_copy_is_wired():
     assert "'text/html'" in common[common.index("async function copyRich("):]
     pc_html = open(os.path.join(root, "templates/index.html"), encoding="utf-8").read()
     foot = pc_html[pc_html.index('id="sum-panel-footer"'):pc_html.index('class="sum-footer-spacer"')]
-    assert 'onclick="copySummaryForX(this)"' in foot                 # 하단 좌측(여백 앞)
+    assert 'onclick="openExportMenu(this)"' in foot                  # 하단 좌측(여백 앞)
+    assert "onClick: () => copySummaryForX(btn)" in _read_src(root, "static/js/index.js")
     assert "async function copySummaryForX(" in _read_src(root, "static/js/index.js")
     # 모바일은 복사만 둔다(2026-12-23 사용자 지시) — 표지 버튼은 2026-12-14 지시대로 숨긴다
     mobile = _read_src(root, "templates/mobile.html")
-    assert 'onclick="copySummaryForXM(this)"' in mobile and "async function copySummaryForXM(" in mobile
+    assert "onClick: () => copySummaryForXM(btn)" in mobile and "async function copySummaryForXM(" in mobile
     assert "x-cover" not in mobile and "XCover" not in mobile
 
 
@@ -3010,7 +3014,7 @@ def test_term_tips_are_screen_only():
         body = common[common.index(fn):][:2500]
         assert "termNotesToTips" not in body, fn
     assert "    termNotesToTips,\n" in common and "_setupTermTipUI();" in common
-    sites = {"static/js/index-summary.js": 3, "static/js/mobile.js": 2}
+    sites = {"static/js/index-summary.js": 1, "static/js/mobile.js": 1}
     for path, n in sites.items():
         src = open(os.path.join(project, path), encoding="utf-8").read()
         assert src.count("YS.termNotesToTips(") == n, path
