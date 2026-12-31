@@ -183,7 +183,7 @@ YouTube 영상을 전사(whisper.cpp)하고 한국어로 요약·캡처해 서�
   - 판정은 `person_names.db`의 `company_fixes`에 **문서 단위**로 남아 재요약 때 검색하지 않는다(다른 글의 같은 표기는 진짜 그 회사일 수 있어 전역 캐시를 두지 않는다). 놓친 회사는 등록부에 추가하면 다음 처리부터 잡힌다.
 - **화면 소개**(`YS.decoratePeople`, `/summary/content`의 `people`): 한 글에서 같은 인물은 첫 등장 한 번만 점선 밑줄, 누르면 그 낱말 곁에 어두운 소개 창.
 - 소개 링크가 본문 첫 등장에 붙도록 다음은 건너뛴다: h1, 메타정보 표(`data-person-skip`), 제목 머리 영역(`.sum-head-sticky`·`.sum-title-orig`·`.ys-meta`), 한눈 요약, 소제목 h2~h6(`_PERSON_SKIP`, 화면·블로그 공통).
-- 창의 '인명 소개 제외'는 그 인물을 yt·td 소개에서 모두 뺀다(`POST /people/excluded`, `persons.excluded` — 철자 교정은 그대로). 창의 '되돌리기'는 창이 닫히면 사라지므로, 설정 [각주 제외] 탭의 '소개에서 뺀 인물'(`YS.renderExcludedPeople`, `GET /people/excluded`)에서 언제든 되살린다(2027-01-01 사용자 지시). 되살려도 소개가 안 나오는 인물(애널리스트·소개 미확인)은 목록에 없다.
+- 창의 '인명 소개 제외'는 그 인물을 yt·td 소개에서 모두 뺀다(`POST /people/excluded`, `persons.excluded` — 철자 교정은 그대로). 창의 '되돌리기'는 창이 닫히면 사라지므로, 설정 [인물 제외] 탭(`YS.renderExcludedPeople`, `GET /people/excluded`)에서 언제든 되살린다(2027-01-01 사용자 지시). 되살려도 소개가 안 나오는 인물(애널리스트·소개 미확인)은 목록에 없다.
 - **한글로 보기**(2026-12-13 사용자 지시): 소개 창의 '한글로 보기/원문 표기로'(`POST /people/korean`, `persons.prefer_korean`, yt·td 공통)를 켜면 그 인물의 로마자 표기를 서버가 준 `display` 지도대로 한글로 바꿔 그린다(`_koreanizePeople` — 화면은 원래 표기를 담은 `.ko-name`으로 감싸 끄면 바로 되돌리고, 블로그 발행은 글자만 바꾼다).
   - 본문·소제목·한눈 요약은 바꾸고 제목 머리·메타정보 표·코드·낱말 안·주소·해시태그는 그대로다. 한 낱말 표기(성)는 앞에 다른 로마자 낱말이 붙으면(Melania Trump), 어떤 표기든 뒤에 대문자 낱말·Jr가 이어지면(Trump Media·Trump Jr.) 둔다. 이 `_koNameOk` 규칙은 yt·td·wm·sa가 같다(hermes-llm-log AGENTS.md).
   - 요약 원문 파일과 이름 교정은 바뀌지 않는다. 이미 발행한 블로그 글은 '블로그 수정'을 누른 글만 바뀐다.
@@ -313,7 +313,7 @@ YouTube 영상을 전사(whisper.cpp)하고 한국어로 요약·캡처해 서�
 - **팝업이 열려 있는 동안 뒤 화면 스크롤을 막되 화면 배치는 건드리지 않는다**(wm·sa·td·yt·xw 공통). 스크롤 입력만 막는다. body를 `position:fixed`로 고정하거나 html/body에 `overflow:hidden`을 걸면 상단 고정 영역이 사라진다.
   - **키 스크롤은 막지만 말고 팝업 본문으로 돌린다**(2026-12-08, yt): 포커스가 팝업 안의 스크롤 영역 밖(본문 글자를 눌러도 포커스는 body다)이면 ↑↓·PageUp/Down·Space·Home/End를 막고 `popupScroller`가 고른 영역을 직접 움직인다 — 마우스가 올라간 스크롤 영역, 없으면 맨 위 팝업에서 가장 긴 영역. 화살표는 즉시 이동(부드럽게 하면 꾹 누를 때 끊긴다), 버튼 위 Space는 버튼 누르기로 둔다. 캡처 확대 창은 ←→만. wm·sa·td·xw는 아직 막기만 하는 옛 코드다.
 - **원격 접근**: 공용 본문 글꼴 경로 `/reader-fonts/`는 원격 허용(`yt_web._restrict_remote_access`)에 있어야 한다 — 빠지면 폰에서 모든 글꼴이 대체 글꼴로 보인다. 글꼴 검증은 Tailscale 주소로도 200을 확인한다.
-- **설정 팝업은 3탭**: [모델](맨 위 '다음 영상 처리 경로' = `yt_models._monitor_model_path`가 실행 규칙에서 만든 실제 순서 → 선택기 → 접어 둔 세부 예외 규칙) [채널] [각주 제외]. 마지막 탭은 localStorage `ytSettingsTab`(PC·모바일 공유). 프롬프트 팝업은 [요약 프롬프트][Grok 문체 보정] 2탭.
+- **설정 팝업은 4탭**: [모델](맨 위 '다음 영상 처리 경로' = `yt_models._monitor_model_path`가 실행 규칙에서 만든 실제 순서 → 선택기 → 접어 둔 세부 예외 규칙) [채널] [각주 제외] [인물 제외](2027-01-01 사용자 지시로 각주와 나눔). 마지막 탭은 localStorage `ytSettingsTab`(PC·모바일 공유). 프롬프트 팝업은 [요약 프롬프트][Grok 문체 보정] 2탭.
 - **채널 탭**은 PC·모바일 공용 `static/js/channel-list.js`(`YS.channelList.mount`)가 그린다. 로고(`/channels/logo/<UC…>`, `res/channel_logos/`에 30일 캐시)를 **누르면 YouTube 채널 페이지가 새 탭으로 열린다**(2026-12-13 사용자 지시, 찾기 결과도 같다). 스위치 순서는 **자동 > 캡처 > 증류**, 자동이 꺼진 채널은 흐리게. 검색칸은 이름·@핸들·채널 ID를 낱말 AND로 거른다. '마지막 확인 시각'은 보이지 않는다.
 
 ### 요약 뷰어

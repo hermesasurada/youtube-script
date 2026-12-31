@@ -163,7 +163,7 @@ header h1 em {
   --ui-border: var(--border); --ui-text: var(--text); --ui-muted: var(--muted); --ui-faint: var(--subtle);
   --ui-accent: var(--highlight); --ui-font: var(--font-sans); --ui-radius: var(--radius); --ui-radius-sm: var(--radius-sm);
 }
-/* 설정 팝업 탭(모델·채널·각주 제외) — 프롬프트 팝업 탭 모양을 그대로 쓴다 */
+/* 설정 팝업 탭(모델·채널·각주 제외·인물 제외) — 프롬프트 팝업 탭 모양을 그대로 쓴다 */
 .settings-tabs { margin-bottom: 4px; }
 #channels-panel .prompt-tabpane.active { gap: 10px; }
 .nav-link {
@@ -1739,8 +1739,6 @@ header h1 { font-size: var(--fs-xl); }
 .term-excl-form { display: flex; gap: 6px; }
 .term-excl-form input { flex: 1; min-width: 0; padding: 6px 10px; border: 1px solid var(--border, #e5e7eb); border-radius: var(--radius-sm); font: inherit; font-size: .85rem; }
 .term-excl-add { padding: 6px 12px; border: 1px solid var(--border, #e5e7eb); border-radius: var(--radius-sm); background: var(--surface, #fff); cursor: pointer; font: inherit; font-size: .85rem; }
-.people-excl-head { margin: 20px 0 6px; font-size: var(--fs-md); font-weight: 700; }
-.people-excl-head small { display: block; margin-top: 2px; color: var(--muted); font-size: var(--fs-sm); font-weight: 400; }
 .people-excl-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--border); }
 .people-excl-who { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-md); }
 .people-excl-who b { font-weight: 600; }

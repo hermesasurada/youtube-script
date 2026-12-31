@@ -3072,7 +3072,7 @@ def test_ordered_summary_rejects_meta_reply_without_body(monkeypatch):
 
 
 def test_people_excluded_list_and_restore(monkeypatch):
-    """소개에서 뺀 인물 목록·되살리기(2027-01-01): 설정 '각주 제외' 탭이 GET으로 목록을, POST로 되살리기를 한다."""
+    """소개에서 뺀 인물 목록·되살리기(2027-01-01): 설정 '인물 제외' 탭이 GET으로 목록을, POST로 되살리기를 한다."""
     import name_fix
     calls = []
 
@@ -3095,6 +3095,11 @@ def test_people_excluded_list_and_restore(monkeypatch):
     project = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     for path in ("static/js/index.js", "static/js/mobile.js"):
         assert "YS.renderExcludedPeople(" in _read_src(project, path)
+    # 각주 제외와 다른 탭이다(2027-01-01 사용자 지시)
+    html = _read_src(project, "templates/index.html")
+    assert 'data-tab="people"' in html
+    assert "people-excl-list" in html.split('data-pane="people"')[1].split("</section>")[0]
+    assert "['people', '인물 제외']" in _read_src(project, "static/js/mobile.js")
 
 
 def test_people_korean_route(monkeypatch):

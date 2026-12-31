@@ -551,8 +551,13 @@ async function renderTermsM() {
     : '<span class="term-excl-empty">아직 없음 — 요약 각주의 용어를 누르면 여기에 쌓입니다</span>';
   pane.innerHTML = `<p class="term-excl-note">화면·블로그·새 요약 모두에서 이 용어의 각주를 붙이지 않습니다. 각주 용어를 눌러 뺀 용어는 그 뜻일 때만 빼고(표기가 같아도 뜻이 다르면 남김), 직접 입력한 용어는 모든 뜻을 뺍니다.</p>`
     + `<div class="term-excl-list">${chips}</div>`
-    + `<form class="term-excl-form" onsubmit="addTermM(event)"><input id="term-excl-input" type="text" placeholder="용어 직접 추가" maxlength="80" autocomplete="off"><button type="submit" class="term-excl-add">추가</button></form>`
-    + `<div class="people-excl-head">소개에서 뺀 인물<small>되살리면 yt·td에서 이름을 눌러 소개를 다시 볼 수 있습니다.</small></div>`
+    + `<form class="term-excl-form" onsubmit="addTermM(event)"><input id="term-excl-input" type="text" placeholder="용어 직접 추가" maxlength="80" autocomplete="off"><button type="submit" class="term-excl-add">추가</button></form>`;
+}
+// 소개에서 뺀 인물 — 설정 팝업의 '인물 제외' 탭(2027-01-01 사용자 지시로 각주 제외와 나눔)
+function renderPeopleM() {
+  const pane = $('modal-body').querySelector('[data-set-pane="people"]');
+  if (!pane) return;
+  pane.innerHTML = `<p class="term-excl-note">인물 소개 창에서 제외한 사람 — yt·td 모두에서 이름에 밑줄과 소개를 붙이지 않습니다. 되살리면 다음에 글을 열 때부터 다시 붙습니다.</p>`
     + `<div id="people-excl-list" class="people-excl-list"></div>`;
   YS.renderExcludedPeople(pane.querySelector('#people-excl-list'));
 }
@@ -754,9 +759,9 @@ async function mqCancel(id) {
 }
 
 /* ── 채널 자동 모니터(원격 관리) ── */
-/* 설정 팝업(2026-10-24 사용자 지시): 모델 / 채널 / 각주 제외 3탭 — 예전 '채널 자동 모니터' 팝업과 헤더 🏷(각주 제외)
+/* 설정 팝업(2026-10-24 사용자 지시): 모델 / 채널 / 각주 제외 / 인물 제외 4탭 — 예전 '채널 자동 모니터' 팝업과 헤더 🏷(각주 제외)
    버튼을 합쳤다. 마지막 탭을 기억한다(localStorage ytSettingsTab, PC와 같은 키). */
-const SET_TABS = [['model', '모델'], ['channels', '채널'], ['terms', '각주 제외']];
+const SET_TABS = [['model', '모델'], ['channels', '채널'], ['terms', '각주 제외'], ['people', '인물 제외']];
 let _setTab = 'model';
 try { const t = localStorage.getItem('ytSettingsTab'); if (SET_TABS.some(x => x[0] === t)) _setTab = t; } catch (e) {}
 function _settingsShell() {
@@ -764,7 +769,7 @@ function _settingsShell() {
   if (body.querySelector('.set-tabs')) return body;
   body.innerHTML = `<div class="set-tabs" role="tablist">` + SET_TABS.map(([k, label]) =>
       `<button type="button" class="set-tab" role="tab" data-set-tab="${k}" aria-selected="false">${label}</button>`).join('') + `</div>`
-    + `<section data-set-pane="model"></section><section data-set-pane="channels" hidden></section><section data-set-pane="terms" hidden></section>`;
+    + `<section data-set-pane="model"></section><section data-set-pane="channels" hidden></section><section data-set-pane="terms" hidden></section><section data-set-pane="people" hidden></section>`;
   body.querySelectorAll('[data-set-tab]').forEach(b => b.addEventListener('click', () => switchSetTab(b.dataset.setTab)));
   return body;
 }
@@ -777,6 +782,7 @@ function switchSetTab(name) {
   body.querySelectorAll('[data-set-pane]').forEach(sec => { sec.hidden = sec.dataset.setPane !== name; });
   body.scrollTop = 0;
   if (name === 'terms') renderTermsM();
+  if (name === 'people') renderPeopleM();
 }
 function openTermsM() { openChannels('terms'); }
 async function openChannels(tab) {

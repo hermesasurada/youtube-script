@@ -335,7 +335,7 @@
     }
     /* 요약 헤더의 뒤로가기·YouTube·글꼴·글자크기 버튼 높이를 한 기준으로 맞춘다. */
     .modal-hdr > .icon-btn { width: 32px; height: 32px; flex-shrink: 0; }
-    /* 설정 팝업 탭(2026-10-24): 모델 / 채널 / 각주 제외 */
+    /* 설정 팝업 탭(2026-10-24): 모델 / 채널 / 각주 제외 / 인물 제외 */
     .set-tabs { display: flex; gap: 4px; padding: 3px; margin: 0 0 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface2); }
     .set-tab { flex: 1; height: 34px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-lg); font-weight: 600; }
     .set-tab[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
@@ -349,8 +349,6 @@
     .term-excl-form { display: flex; gap: 6px; }
     .term-excl-form input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--border, #e5e7eb); border-radius: var(--radius-sm); font: inherit; }
     .term-excl-add { padding: 8px 12px; border: 1px solid var(--border, #e5e7eb); border-radius: var(--radius-sm); background: var(--surface, #fff); font: inherit; }
-    .people-excl-head { margin: 20px 0 6px; font-size: var(--fs-md); font-weight: 700; }
-    .people-excl-head small { display: block; margin-top: 2px; color: var(--muted); font-size: var(--fs-sm); font-weight: 400; }
     .people-excl-row { display: flex; align-items: center; gap: 10px; padding: 5px 0; border-top: 1px solid var(--border); }
     .people-excl-who { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-md); }
     .people-excl-who b { font-weight: 600; }

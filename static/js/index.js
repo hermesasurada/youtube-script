@@ -96,10 +96,6 @@ function switchPromptTab(name) {
     sec.classList.toggle('active', on);
     sec.hidden = !on;
   });
-  if (name === 'terms') {
-    renderTermExclusions();
-    YS.renderExcludedPeople(document.getElementById('people-excl-list'));
-  }
   if (name === 'grok') loadGrokNote();
 }
 
@@ -137,8 +133,8 @@ function handlePromptOverlayClick(e) {
 }
 
 /* ── 채널 자동 모니터 모달 ── */
-/* 설정 팝업 탭(2026-10-24 사용자 지시): 모델 / 채널 / 각주 제외. 마지막 탭을 기억한다(localStorage ytSettingsTab). */
-const SETTINGS_TABS = ['model', 'channels', 'terms'];
+/* 설정 팝업 탭(2026-10-24 사용자 지시): 모델 / 채널 / 각주 제외 / 인물 제외(2027-01-01). 마지막 탭을 기억한다(localStorage ytSettingsTab). */
+const SETTINGS_TABS = ['model', 'channels', 'terms', 'people'];
 function switchSettingsTab(name) {
   if (!SETTINGS_TABS.includes(name)) name = 'model';
   document.querySelectorAll('#channels-panel .prompt-tab').forEach(b =>
@@ -149,10 +145,8 @@ function switchSettingsTab(name) {
     sec.hidden = !on;
   });
   try { localStorage.setItem('ytSettingsTab', name); } catch (e) {}
-  if (name === 'terms') {
-    renderTermExclusions();
-    YS.renderExcludedPeople(document.getElementById('people-excl-list'));
-  }
+  if (name === 'terms') renderTermExclusions();
+  if (name === 'people') YS.renderExcludedPeople(document.getElementById('people-excl-list'));
 }
 async function openChannelsModal(tab) {
   let t = tab;
