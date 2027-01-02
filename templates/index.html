@@ -150,6 +150,7 @@
       <div class="prompt-tabs queue-tabs" role="tablist">
         <button type="button" class="prompt-tab active" role="tab" data-qtab="queue" onclick="switchQueueTab('queue')">처리 큐</button>
         <button type="button" class="prompt-tab" role="tab" data-qtab="offfeed" onclick="switchQueueTab('offfeed')">꺼진 채널 영상<span class="q-tab-n" id="q-offfeed-n"></span></button>
+        <button type="button" class="prompt-tab" role="tab" data-qtab="inbox" onclick="switchQueueTab('inbox')">추가 큐<span class="q-tab-n" id="q-inbox-n"></span></button>
       </div>
       <section class="prompt-tabpane active" data-qpane="queue">
       <!-- URL 추가: 메타(제목·채널)가 확인되면 버튼이 활성화된다 -->
@@ -176,6 +177,7 @@
       </div>
       </section>
       <section class="prompt-tabpane" data-qpane="offfeed" id="q-offfeed"></section>
+      <section class="prompt-tabpane" data-qpane="inbox" id="q-inbox"></section>
     </div>
   </div>
 </div>

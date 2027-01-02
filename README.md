@@ -50,6 +50,35 @@ launchctl kickstart -k gui/$(id -u)/com.yhandhs.youtube-script
 - 로그: `~/Library/Logs/hermes/youtube-script.{out,err}.log`
 - 원격 접속(Tailscale 등)은 **이력 모드** — 이력 조회·요약/전사 보기·읽음 표시·삭제는 허용하되, **새 전사·프롬프트 편집·키프레임 생성·로컬 파일 탐색은 차단**(허용 목록은 `yt_web.py`의 `_REMOTE_DATA_ALLOWED`). 사설망(Tailscale, 본인 기기) 전제.
 
+### 추가 큐 API
+
+외부 스크립트·기기가 영상 후보를 올리면 큐 팝업 [추가 큐] 탭에 쌓이고, 화면에서 [큐에 넣기]를 눌러야 처리된다.
+주소는 `http://localhost:5001`(맥미니) 또는 Tailscale 주소다. 인증은 없고 루프백·Tailscale 밖에서는 403이다(`lan_guard.py`).
+
+| 요청 | 동작 |
+|------|------|
+| `POST /queue/inbox` | 올리기 — 한 건 `{"url": …}` 또는 여러 건 `{"items": [ … ]}`(50건까지, 항목은 객체나 URL 문자열) |
+| `GET /queue/inbox` | 고르기를 기다리는 목록 `{ok, items: [{yt_id, url, title, channel, source, note, added_at}]}` |
+| `DELETE /queue/inbox/<yt_id>` | 지우기(없으면 404). 지운 영상은 다시 올려도 나타나지 않는다 |
+| `POST /queue/items` | 추가 큐를 거치지 않고 바로 처리 큐에 넣기 — `{"url", "title"?, "start_sec"?, "capture"?, "distill"?}` |
+
+| 올릴 때 필드 | 필수 | 설명 |
+|------|------|------|
+| `url` | ○ | `watch?v=`·`youtu.be/`·`shorts/`·`live/`·`embed/`. `t=90`·`t=4m26s`가 있으면 그 시각부터 전사한다 |
+| `title`·`channel` |  | 둘 다 주면 유튜브에 묻지 않는다. 빠진 값만 조회해 채운다(300자·100자까지) |
+| `source` |  | 올린 쪽 이름. 목록에 보인다(40자까지) |
+| `note` |  | 추천 까닭 등 한 줄. 목록에 보인다(500자까지) |
+
+```bash
+curl -s http://localhost:5001/queue/inbox -H 'Content-Type: application/json' \
+  -d '{"url": "https://youtu.be/XXXXXXXXXXX", "source": "td", "note": "HBM 공급 전망"}'
+# {"ok": true, "added": 1, "results": [{"url": "…", "yt_id": "XXXXXXXXXXX", "status": "added", "title": "…"}]}
+```
+
+- `results`는 보낸 순서대로다. `status`: `added`, `duplicate`, `error`(`error`에 까닭).
+- `duplicate` 값: `history`(이미 전사됨), `queue`(처리 큐 대기 중), `inbox`(이미 올라옴), `dismissed`(화면에서 지움). 중복은 오류가 아니므로 같은 영상을 거듭 보내도 된다.
+- HTTP 상태: 한 건이라도 `added`나 `duplicate`면 200, 본문이 잘못됐거나 모두 `error`면 400.
+
 ### PO 토큰 공급자 (다운로드 403 방지)
 
 유튜브가 PO 토큰 없는 세션을 봇차단 실험 버킷(SABR-only·DRM·403)에 무작위 배정한다.

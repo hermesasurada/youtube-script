@@ -42,6 +42,34 @@ def queue_off_feed():
                                        for c in db.list_channels() if not c["enabled"]]})
 
 
+@app.route("/queue/inbox")
+def queue_inbox():
+    """추가 큐 — 외부에서 올린 영상 후보(큐 팝업 '추가 큐' 탭). 처리 큐에 넣기는 POST /queue/items."""
+    return yt_core._json({"ok": True, "items": db.inbox_list()})
+
+
+@app.route("/queue/inbox", methods=["POST"])
+def queue_inbox_add():
+    """외부 추가 API — {url, title?, channel?, source?, note?} 한 건 또는 {"items": [...]}. 규격은 README '추가 큐 API'."""
+    data = request.get_json(force=True, silent=True)
+    entries = data.get("items", [data]) if isinstance(data, dict) else data
+    if not isinstance(entries, list) or not entries:
+        return yt_core._json({"ok": False, "error": "JSON 본문에 url 또는 items가 필요합니다."}, 400)
+    if len(entries) > yt_queue.INBOX_MAX:
+        return yt_core._json({"ok": False, "error": f"한 번에 {yt_queue.INBOX_MAX}건까지 받습니다."}, 400)
+    results = yt_queue.inbox_submit(entries)
+    ok = any(r["status"] != "error" for r in results)
+    return yt_core._json({"ok": ok, "added": sum(r["status"] == "added" for r in results), "results": results},
+                         200 if ok else 400)
+
+
+@app.route("/queue/inbox/<yt_id>", methods=["DELETE"])
+def queue_inbox_dismiss(yt_id: str):
+    if not db.inbox_dismiss(yt_id):
+        return yt_core._json({"ok": False, "error": "추가 큐에 없는 영상입니다."}, 404)
+    return yt_core._json({"ok": True})
+
+
 @app.route("/queue/items")
 def queue_items():
     return yt_core._json(yt_queue._attach_queue_eta(db.queue_overview()))
@@ -96,6 +124,7 @@ def queue_add():
         db.queue_requeue(yt_id, capture=None if capture is None else bool(capture),
                          distill=None if distill is None else bool(distill))
         db.set_queue_start_sec(yt_id, start_sec, url=canonical)
+    db.inbox_remove(yt_id)
     started = yt_queue._kick_drain_if_idle()
     waiting = len(db.queue_overview()["waiting"])
     return yt_core._json({"ok": True, "yt_id": yt_id, "title": title, "start_sec": start_sec,

@@ -336,4 +336,10 @@ from db_queue import (  # noqa: E402,F401
     queue_has_processing,
     last_queue_activity_epoch,
     queue_counts,
+    INBOX_BUSY,
+    inbox_duplicate,
+    inbox_add,
+    inbox_list,
+    inbox_dismiss,
+    inbox_remove,
 )

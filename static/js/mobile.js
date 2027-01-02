@@ -581,7 +581,7 @@ async function openQueueM() {
   $('font-ctrl').hidden = true;
   openModal('영상 처리 큐', 'utility');
   $('modal-body').className = 'modal-body queue';
-  try { _mqTab = localStorage.getItem('ytQueueTab') === 'offfeed' ? 'offfeed' : 'queue'; } catch (e) {}
+  try { const t = localStorage.getItem('ytQueueTab'); _mqTab = MQ_FEEDS[t] ? t : 'queue'; } catch (e) {}
   // 틀은 열 때 한 번만 만든다 — 목록을 새로 그려도 입력하던 주소와 캡처·증류 선택이 남는다
   $('modal-body').innerHTML = mqTabs() + `<div id="mq-pane-queue"><section class="m-utility-card mq-add-card">
        <div class="m-utility-section-head"><span>새 영상 추가</span><small>YouTube URL</small></div>
@@ -593,34 +593,35 @@ async function openQueueM() {
                onclick="this.classList.toggle('on'); this.setAttribute('aria-checked', this.classList.contains('on'))">증류 포함</button></div>
        <div class="mq-add-pv" id="mq-add-pv"></div></section>`
     + `<p class="m-utility-note">유휴면 바로 시작하고, 이후 10분마다 본편 1건과 캡처 1건을 처리합니다.</p>`
-    + `<div id="mq-list"><div class="ch-empty">불러오는 중…</div></div></div><div id="mq-offfeed" hidden></div>`;
+    + `<div id="mq-list"><div class="ch-empty">불러오는 중…</div></div></div>`
+    + Object.keys(MQ_FEEDS).map(key => `<div id="mq-${key}" hidden></div>`).join('');
   _mqPv = null;
   await loadQueueM();
 }
 /* 큐에서 영상 제목을 누르면 요약을 연다(common.js queueTitle) */
 function openQueuedSummary(itemId, title) { openSummary(itemId, title); }
-/* 큐 팝업 탭(2026-12-13, PC와 같은 키 ytQueueTab): [처리 큐] [꺼진 채널 영상] — 목록은 common.js YS.offFeed가 그린다. */
+/* 큐 팝업 탭(PC와 같은 키 ytQueueTab): [처리 큐] [꺼진 채널 영상] [추가 큐] — 뒤 두 목록은 common.js YS.offFeed·YS.inbox가 그린다. */
+const MQ_FEEDS = { offfeed: ['꺼진 채널', YS.offFeed], inbox: ['추가 큐', YS.inbox] };
 let _mqTab = 'queue';
 function mqTabs() {
-  const n = YS.offFeed.count();
-  return `<div class="set-tabs mq-tabs" role="tablist">`
-    + `<button type="button" class="set-tab" role="tab" aria-selected="${_mqTab === 'queue'}" onclick="mqSwitchTab('queue')">처리 큐</button>`
-    + `<button type="button" class="set-tab" role="tab" aria-selected="${_mqTab === 'offfeed'}" onclick="mqSwitchTab('offfeed')">꺼진 채널 영상${n ? `<span class="q-tab-n">${n}</span>` : ''}</button></div>`;
+  const tab = (key, label, n) => `<button type="button" class="set-tab" role="tab" aria-selected="${_mqTab === key}" onclick="mqSwitchTab('${key}')">${label}${n ? `<span class="q-tab-n">${n}</span>` : ''}</button>`;
+  return `<div class="set-tabs mq-tabs" role="tablist">` + tab('queue', '처리 큐', 0)
+    + Object.entries(MQ_FEEDS).map(([key, [label, feed]]) => tab(key, label, feed.count())).join('') + `</div>`;
 }
 function mqSwitchTab(name) {
-  _mqTab = name === 'offfeed' ? 'offfeed' : 'queue';
+  _mqTab = MQ_FEEDS[name] ? name : 'queue';
   try { localStorage.setItem('ytQueueTab', _mqTab); } catch (e) {}
   $('modal-body').scrollTop = 0;
   loadQueueM();
 }
-async function loadOffFeedM() {
-  const host = $('mq-offfeed');
-  if (!YS.offFeed.data) host.innerHTML = '<div class="ch-empty">불러오는 중…</div>';
-  try { await YS.offFeed.load(); }
+async function loadFeedM(key) {
+  const host = $('mq-' + key), feed = MQ_FEEDS[key][1];
+  if (!feed.data) host.innerHTML = '<div class="ch-empty">불러오는 중…</div>';
+  try { await feed.load(); }
   catch (e) { host.innerHTML = `<div class="ch-empty">불러오기 실패: ${attrEsc(e.message)}</div>`; return; }
   if (!host.isConnected) return;
   mqPaintTabs();
-  YS.offFeed.render(host, { onChange: mqPaintTabs });
+  feed.render(host, { onChange: mqPaintTabs });
 }
 function mqPaintTabs() {
   const t = $('modal-body').querySelector('.mq-tabs');
@@ -691,11 +692,12 @@ async function mqAdd() {
 
 async function loadQueueM() {
   mqPaintTabs();
-  $('mq-pane-queue').hidden = _mqTab === 'offfeed';
-  $('mq-offfeed').hidden = _mqTab !== 'offfeed';
-  if (_mqTab === 'offfeed') return loadOffFeedM();
+  $('mq-pane-queue').hidden = _mqTab !== 'queue';
+  for (const key of Object.keys(MQ_FEEDS)) $('mq-' + key).hidden = _mqTab !== key;
+  // 보고 있지 않은 탭은 숫자만 — 목록은 그 탭을 열 때 그린다
+  for (const [key, [, feed]] of Object.entries(MQ_FEEDS)) if (key !== _mqTab) feed.load().then(mqPaintTabs).catch(() => {});
+  if (_mqTab !== 'queue') return loadFeedM(_mqTab);
   const list = $('mq-list');
-  YS.offFeed.load().then(mqPaintTabs).catch(() => {});   // 탭 숫자만 — 목록은 그 탭을 열 때 그린다
   try {
     const d = await (await fetch('/queue/items')).json();
     YS.queueBadge.set(d.waiting.length);

@@ -267,6 +267,9 @@ YouTube 영상을 전사(whisper.cpp)하고 한국어로 요약·캡처해 서�
   - 길이는 RSS에 없어 **새 영상이 보일 때만** 채널 페이지를 한 번 읽어 채운다.
   - **아직 게시되지 않은 라이브·프리미어(예정·방송 중)는 숨긴다**(2026-12-26 사용자 지시): RSS는 예정 라이브를 보통 영상과 똑같이 싣는다. 길이가 빈 영상만 yt-dlp `live_status`를 물어 `off_feed.live`에 적고(`cm_detect._check_off_feed_live`), `is_upcoming`(예정 시각 뒤부터)·`is_live`면 끝날 때까지 주기마다 다시 확인한다. 끝나면 길이를 채워 목록에 보인다. 게시 시각은 방송 시작 시각으로 바꿔 3일 보관을 방송부터 센다.
   - 화면은 `GET /queue/off-feed` + 공용 `YS.offFeed`(common.js, PC·폰 같은 마크업)이고, '큐에 넣기'는 손으로 넣는 것과 같은 `POST /queue/items`(채널 'manual', 캡처·증류는 그 채널을 지난번에 넣은 설정)다. 탭은 마지막 것을 기억하고(localStorage `ytQueueTab`), 탭 숫자 = 아직 넣지 않은 영상 수.
+- **추가 큐**(2027-01-02 사용자 지시 — 큐 팝업 [추가 큐] 탭): 외부에서 `POST /queue/inbox`로 올린 영상을 `queue_inbox`에 쌓아 두고 화면에서 골라 처리 큐로 옮긴다. 규격 정본은 README '추가 큐 API'(필드·응답을 바꾸면 함께 고친다). 올리기만 해서는 처리하지 않는다 — 바로 처리할 호출은 `POST /queue/items`다.
+  - 처리 큐에 넣으면 행을 지우고, 화면에서 지운 영상은 `dismissed_at`만 남겨 자동 호출이 다시 올려도 되살아나지 않게 한다. 보관 기한은 없다.
+  - 화면은 공용 `YS.inbox`(common.js)이고 줄 모양은 꺼진 채널 영상과 같은 `videoRow`다.
 - **RSS 대체**(`yt_listing.py`): YouTube RSS가 실패한 채널만 `/channel/<UC>/videos`를 Accept-Language ko로 읽어 대신한다. **이미 아는 영상 앞까지만** 새 영상으로 본다(`until_known`, 기준이 없으면 넣지 않음 — 백필 방지). 게시일은 근사값이고 Shorts 탭은 읽지 않는다.
 - **한국어 제목**: 외국어 영상의 `title_ko`는 이 목록의 한국어 제목이 1순위이고, 없을 때만 LLM으로 번역한다(`yt_titles.translate_pending_titles`). 번역에 한글이 없거나 원제와 같으면 원제만 쓰고, 실패하면 NULL로 둬 다음에 다시 한다. 원제 `title`은 바꾸지 않는다. 한국어판 썸네일이 목록에 있으면 우선 저장한다.
 - **유튜브 한국어 제목 예외 채널**(2026-12-08 사용자 지시): `yt_titles.YT_KO_TITLE_SKIP_CHANNELS`의 채널은 채널이 단 한국어 제목이 엉터리(편집 파일명·남의 영상 제목·인명만·철자 오기)라 목록을 읽지 않고 늘 원제를 LLM으로 옮긴다. 같은 문제가 보이는 채널은 이 표에 channel id를 더한다.

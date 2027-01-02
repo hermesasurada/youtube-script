@@ -11,30 +11,28 @@ function openQueueModal() {
   switchQueueTab(t);
 }
 
-/* 큐 팝업 탭(2026-12-13): [처리 큐] [꺼진 채널 영상]. 마지막 탭을 기억한다(localStorage ytQueueTab, 폰과 같은 키).
-   꺼진 채널 탭의 목록·칩·큐에 넣기는 common.js YS.offFeed가 그린다. 탭 이름 옆 숫자 = 아직 큐에 넣지 않은 영상 수. */
+/* 큐 팝업 탭: [처리 큐] [꺼진 채널 영상](2026-12-13) [추가 큐](2027-01-02). 마지막 탭을 기억한다(localStorage ytQueueTab, 폰과 같은 키).
+   뒤 두 탭의 목록·큐에 넣기는 common.js YS.offFeed·YS.inbox가 그린다. 탭 이름 옆 숫자 = 아직 큐에 넣지 않은 영상 수. */
+const _Q_FEEDS = { offfeed: YS.offFeed, inbox: YS.inbox };
 function switchQueueTab(name) {
-  if (!['queue', 'offfeed'].includes(name)) name = 'queue';
+  if (name !== 'queue' && !_Q_FEEDS[name]) name = 'queue';
   try { localStorage.setItem('ytQueueTab', name); } catch (e) {}
   document.querySelectorAll('#queue-overlay [data-qtab]').forEach(b => b.classList.toggle('active', b.dataset.qtab === name));
   document.querySelectorAll('#queue-overlay [data-qpane]').forEach(p => p.classList.toggle('active', p.dataset.qpane === name));
   if (name === 'queue') refreshQueueModal();
-  loadOffFeed(name === 'offfeed');
+  for (const key of Object.keys(_Q_FEEDS)) loadQueueFeed(key, name === key);
 }
 function refreshQueueTab() {
   const cur = document.querySelector('#queue-overlay [data-qtab].active');
   switchQueueTab(cur ? cur.dataset.qtab : 'queue');
 }
-async function loadOffFeed(show) {
-  const host = document.getElementById('q-offfeed');
-  if (show && !YS.offFeed.data) host.innerHTML = '<div class="utility-loading"><span></span><span></span><span></span></div>';
-  try { await YS.offFeed.load(); } catch (e) { if (show) host.innerHTML = `<div class="of-empty">불러오기 실패: ${_attrEsc(e.message)}</div>`; return; }
-  _offFeedCount();
-  if (show) YS.offFeed.render(host, { onChange: () => { _offFeedCount(); refreshQueueModal(); } });
-}
-function _offFeedCount() {
-  const n = YS.offFeed.count();
-  document.getElementById('q-offfeed-n').textContent = n ? String(n) : '';
+async function loadQueueFeed(key, show) {
+  const feed = _Q_FEEDS[key], host = document.getElementById('q-' + key);
+  const count = () => { document.getElementById(`q-${key}-n`).textContent = feed.count() || ''; };
+  if (show && !feed.data) host.innerHTML = '<div class="utility-loading"><span></span><span></span><span></span></div>';
+  try { await feed.load(); } catch (e) { if (show) host.innerHTML = `<div class="of-empty">불러오기 실패: ${_attrEsc(e.message)}</div>`; return; }
+  count();
+  if (show) feed.render(host, { onChange: () => { count(); refreshQueueModal(); } });
 }
 
 /* URL 추가 폼 — 메타(제목·채널)가 확인돼야 추가 버튼이 활성화된다 */

@@ -3093,6 +3093,24 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
      render(host, {onChange})가 칩(채널 거르기)·추가 버튼을 스스로 처리하고, 추가가 되면 onChange()를 부른다. */
   const OF_WAITING = ['pending', 'processing', 'kf_retry', 'deferred'];
   const OF_STATE = { history: '전사됨', pending: '큐 대기', processing: '처리 중', kf_retry: '캡처 재시도', deferred: '보류' };
+  /* 영상 후보 한 줄(썸네일·제목·보조 줄·버튼) — 꺼진 채널 영상과 추가 큐가 함께 쓴다 */
+  function videoRow(v, { url, dur = '', sub, note = '', ctl, done = false }) {
+    return `<div class="of-row${done ? ' of-done' : ''}">
+        <a class="of-thumb" href="${attrEscape(url)}" target="_blank" rel="noopener" title="YouTube에서 보기">
+          <img src="https://i.ytimg.com/vi/${encodeURIComponent(v.yt_id)}/mqdefault.jpg" alt="" loading="lazy">${dur ? `<span class="of-dur">${dur}</span>` : ''}</a>
+        <div class="of-main"><a class="of-title" href="${attrEscape(url)}" target="_blank" rel="noopener">${escapeHtml(v.title || v.yt_id)}</a>
+          <div class="of-sub">${escapeHtml(sub)}</div>${note ? `<div class="of-memo">${escapeHtml(note)}</div>` : ''}</div>
+        <div class="of-ctl">${ctl}</div></div>`;
+  }
+  /* 후보를 처리 큐에 넣는다. 캡처·증류는 서버가 그 채널을 지난번에 넣은 설정으로 채운다. 이미 전사됐거나 대기 중이면 그 응답을 그대로 준다. */
+  async function enqueueCandidate(url, title) {
+    const r = await fetch('/queue/items', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url, title }),
+    });
+    const d = await r.json();
+    if (!d.ok && !d.duplicate) throw new Error(d.error || '등록 실패');
+    return d;
+  }
   const offFeed = {
     data: null, channel: '',
     async load() {
@@ -3121,12 +3139,7 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
       const ctl = this.addable(v)
         ? `<button type="button" class="of-add" data-of-add="${attrEscape(v.yt_id)}">큐에 넣기</button>`
         : `<span class="of-state of-${attrEscape(v.state)}">${OF_STATE[v.state] || v.state}</span>`;
-      return `<div class="of-row${this.addable(v) ? '' : ' of-done'}">
-        <a class="of-thumb" href="${url}" target="_blank" rel="noopener" title="YouTube에서 보기">
-          <img src="https://i.ytimg.com/vi/${encodeURIComponent(v.yt_id)}/mqdefault.jpg" alt="" loading="lazy">${dur ? `<span class="of-dur">${dur}</span>` : ''}</a>
-        <div class="of-main"><a class="of-title" href="${url}" target="_blank" rel="noopener">${escapeHtml(v.title || v.yt_id)}</a>
-          <div class="of-sub">${escapeHtml(sub)}</div></div>
-        <div class="of-ctl">${ctl}</div></div>`;
+      return videoRow(v, { url, dur, sub, ctl, done: !this.addable(v) });
     },
     render(host, opts = {}) {
       const d = this.data;
@@ -3156,15 +3169,8 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
       btn.disabled = true;
       btn.textContent = '넣는 중…';
       try {
-        const r = await fetch('/queue/items', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url: `https://www.youtube.com/watch?v=${v.yt_id}`, title: v.title }),
-        });
-        const d = await r.json();
-        if (d.ok) v.state = 'pending';
-        else if (d.duplicate === 'history') v.state = 'history';
-        else if (d.duplicate === 'queue') v.state = 'pending';
-        else throw new Error(d.error || '등록 실패');
+        const d = await enqueueCandidate(`https://www.youtube.com/watch?v=${v.yt_id}`, v.title);
+        v.state = d.duplicate === 'history' ? 'history' : 'pending';
         this.render(host, opts);
         if (opts.onChange) opts.onChange(d);
       } catch (e) {
@@ -3175,8 +3181,53 @@ html, body { margin: 0; padding: 0; height: auto !important; overflow: auto !imp
     },
   };
 
+  /* 추가 큐(2027-01-02 사용자 지시) — 큐 팝업의 셋째 탭, PC·폰 공용. 외부에서 POST /queue/inbox로 올린 영상을 보여 주고,
+     '큐에 넣기'를 누르면 처리 큐로 옮긴다(목록에서 빠진다). ×로 지운 영상은 다시 올라와도 나타나지 않는다. */
+  const inbox = {
+    data: null,
+    async load() {
+      this.data = await (await fetch('/queue/inbox')).json();
+      return this.data;
+    },
+    count() { return this.data?.items?.length || 0; },
+    _row(v) {
+      const t = Number((/[?&]t=(\d+)/.exec(v.url) || [])[1] || 0);
+      const added = offFeed._ago(v.added_at);
+      const sub = [v.channel, v.source, added && `${added} 추가`, t ? `${fmtClock(t)}부터` : ''].filter(Boolean).join(' · ');
+      const id = attrEscape(v.yt_id);
+      return videoRow(v, { url: v.url, sub, note: v.note,
+        ctl: `<button type="button" class="of-add" data-in-add="${id}">큐에 넣기</button>`
+          + `<button type="button" class="of-del" data-in-del="${id}" title="추가 큐에서 지우기" aria-label="추가 큐에서 지우기">×</button>` });
+    },
+    render(host, opts = {}) {
+      if (!host) return;
+      if (!this.data?.ok) { host.innerHTML = '<div class="of-empty">불러오지 못했습니다.</div>'; return; }
+      const rows = this.data.items;
+      host.innerHTML = '<p class="of-note">외부에서 API(<code>POST /queue/inbox</code>)로 올린 영상입니다. [큐에 넣기]를 눌러야 처리합니다.</p>'
+        + (rows.length ? `<div class="of-list">${rows.map(v => this._row(v)).join('')}</div>` : '<div class="of-empty">올라온 영상이 없습니다.</div>');
+      host.onclick = async (e) => {
+        const btn = e.target.closest('[data-in-add], [data-in-del]');
+        if (!btn) return;
+        const add = 'inAdd' in btn.dataset;
+        const v = this.data.items.find(x => x.yt_id === (add ? btn.dataset.inAdd : btn.dataset.inDel));
+        if (!v || (!add && !confirm('이 영상을 추가 큐에서 지울까요?'))) return;
+        btn.disabled = true;
+        try {
+          if (add) await enqueueCandidate(v.url, v.title);
+          else if (!(await fetch(`/queue/inbox/${encodeURIComponent(v.yt_id)}`, { method: 'DELETE' })).ok) throw new Error('목록을 새로고침해 주세요.');
+          this.data.items = this.data.items.filter(x => x.yt_id !== v.yt_id);
+          this.render(host, opts);
+          if (opts.onChange) opts.onChange();
+        } catch (err) {
+          btn.disabled = false;
+          alert((add ? '큐에 넣지 못했습니다: ' : '지우지 못했습니다: ') + err.message);
+        }
+      };
+    },
+  };
+
   global.YS = {
-    fmtUnreadDur, hms, thumbFallback, termSenseTitle, uploaderSort, queueApi, offFeed,
+    fmtUnreadDur, hms, thumbFallback, termSenseTitle, uploaderSort, queueApi, offFeed, inbox,
     monitorModels: { load: mmLoad, mount: mmMount, fields: mmFields },
     withinRecentDays,
     renderMarkdown,

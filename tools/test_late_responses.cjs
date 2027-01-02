@@ -30,7 +30,7 @@ async function open(browser, path, viewport) {
       '/history/mark_read': { ok: true, revision: 'r2' }, '/history/distill': { override: true, channel: false, effective: true } }[p];
     if (late) { held.push(() => route.fulfill({ json: late })); return; }
     if (p === '/queue/items') return route.fulfill({ json: { waiting: [], recent: [], hold: null } });
-    return route.fulfill({ json: p === '/queue/off-feed' ? { items: [] } : {} });
+    return route.fulfill({ json: ['/queue/off-feed', '/queue/inbox'].includes(p) ? { items: [] } : {} });
   });
   await page.goto(BASE + path);
   await page.waitForFunction(() => (typeof ALL !== 'undefined' ? ALL : _historyItems).length === 3);

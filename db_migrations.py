@@ -396,6 +396,21 @@ def _v33(c) -> None:
     c.execute("PRAGMA user_version = 33")
 
 
+def _v34(c) -> None:
+    # v34: 추가 큐(2027-01-02 사용자 지시 — 외부에서 API로 영상을 올려 두고, 큐 팝업 '추가 큐' 탭에서 골라 처리 큐에 넣는다).
+    c.execute("""CREATE TABLE IF NOT EXISTS queue_inbox (
+        yt_id        TEXT PRIMARY KEY,
+        url          TEXT NOT NULL,   -- 정규 주소(시작 시각이 있으면 &t=초)
+        title        TEXT NOT NULL,
+        channel      TEXT,
+        source       TEXT,            -- 올린 쪽 이름(호출자가 준 값)
+        note         TEXT,            -- 추천 까닭 등 한 줄
+        added_at     TEXT NOT NULL,   -- ISO(UTC)
+        dismissed_at TEXT             -- 화면에서 지운 시각. 같은 영상이 다시 올라와도 되살리지 않게 행을 남긴다
+    )""")
+    c.execute("PRAGMA user_version = 34")
+
+
 MIGRATIONS = [
     (1, _v1),
     (2, _v2),
@@ -429,4 +444,5 @@ MIGRATIONS = [
     (31, _v31),
     (32, _v32),
     (33, _v33),
+    (34, _v34),
 ]

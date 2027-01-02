@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import os
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import db
 
 # ── 채널 모니터링: watch_queue ─────────────────────────────────────────
@@ -665,3 +665,51 @@ def queue_counts() -> dict:
         "SELECT status, COUNT(*) n FROM watch_queue GROUP BY status"
     ).fetchall()
     return {r["status"]: r["n"] for r in rows}
+
+
+# ── 추가 큐: queue_inbox(2027-01-02) — 외부에서 API로 올린 영상 후보. 처리하지 않고 골라 넣기를 기다린다 ──
+INBOX_BUSY = ("pending", "processing", "kf_retry", "deferred")   # 처리 큐에서 이미 기다리는 중
+
+
+def inbox_duplicate(yt_id: str) -> str | None:
+    """새로 올릴 필요가 없는 까닭: history(전사됨)·queue(처리 큐 대기)·inbox(이미 올라옴)·dismissed(화면에서 지움)."""
+    if db.get_item_by_yt_id(yt_id):
+        return "history"
+    if db.queue_status_of(yt_id) in INBOX_BUSY:
+        return "queue"
+    r = db._conn().execute("SELECT dismissed_at FROM queue_inbox WHERE yt_id = ?", (yt_id,)).fetchone()
+    return None if r is None else "dismissed" if r["dismissed_at"] else "inbox"
+
+
+def inbox_add(v: dict) -> bool:
+    """{yt_id, url, title, channel, source, note}를 올린다. 이미 있으면 False."""
+    with db._lock:
+        return db._conn().execute(
+            """INSERT OR IGNORE INTO queue_inbox (yt_id, url, title, channel, source, note, added_at)
+               VALUES (?,?,?,?,?,?,?)""",
+            (v["yt_id"], v["url"], v["title"], v.get("channel") or "", v.get("source") or "", v.get("note") or "",
+             datetime.now(timezone.utc).isoformat(timespec="seconds"))).rowcount > 0
+
+
+def inbox_list() -> list[dict]:
+    """고르기를 기다리는 후보(최근에 올라온 순). 다른 길로 전사됐거나 처리 큐에 들어간 영상은 보이지 않는다."""
+    q = ",".join("?" * len(INBOX_BUSY))
+    return [dict(r) for r in db._conn().execute(
+        f"""SELECT n.yt_id, n.url, n.title, n.channel, n.source, n.note, n.added_at FROM queue_inbox n
+            WHERE n.dismissed_at IS NULL
+              AND NOT EXISTS (SELECT 1 FROM items i WHERE i.yt_id = n.yt_id)
+              AND NOT EXISTS (SELECT 1 FROM watch_queue w WHERE w.yt_id = n.yt_id AND w.status IN ({q}))
+            ORDER BY n.added_at DESC, n.rowid DESC""", INBOX_BUSY)]
+
+
+def inbox_dismiss(yt_id: str) -> bool:
+    with db._lock:
+        return db._conn().execute(
+            "UPDATE queue_inbox SET dismissed_at = ? WHERE yt_id = ? AND dismissed_at IS NULL",
+            (datetime.now(timezone.utc).isoformat(timespec="seconds"), yt_id)).rowcount > 0
+
+
+def inbox_remove(yt_id: str) -> None:
+    """처리 큐로 넘어간 영상을 추가 큐에서 뺀다."""
+    with db._lock:
+        db._conn().execute("DELETE FROM queue_inbox WHERE yt_id = ?", (yt_id,))

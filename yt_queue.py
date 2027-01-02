@@ -11,6 +11,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 import db
 import logging
 
@@ -94,6 +95,62 @@ def _watch_page_meta(yt_id: str | None) -> dict:
     except ValueError:
         channel = ""
     return {"title": title, "channel": channel}
+
+
+# ── 추가 큐(2027-01-02) — 외부에서 API로 올리는 영상 후보 ──────────────
+INBOX_MAX = 50        # 한 번에 받는 건수
+_INBOX_TEXT = {"title": 300, "channel": 100, "source": 40, "note": 500}   # 글자 수 상한
+
+
+def _inbox_entry(raw) -> dict:
+    """요청 한 건 → 저장할 값. 잘못된 입력이면 ValueError."""
+    if isinstance(raw, str):
+        raw = {"url": raw}
+    if not isinstance(raw, dict):
+        raise ValueError("항목은 객체나 URL 문자열이어야 합니다.")
+    url = str(raw.get("url") or "").strip()
+    yt_id = _extract_yt_id(url)
+    if not yt_id:
+        raise ValueError("유튜브 URL이 아닙니다.")
+    start = _extract_start_sec(url)
+    v = {k: " ".join(str(raw.get(k) or "").split())[:n] for k, n in _INBOX_TEXT.items()}
+    return {**v, "yt_id": yt_id, "url": f"https://www.youtube.com/watch?v={yt_id}" + (f"&t={start}" if start else "")}
+
+
+def inbox_submit(entries: list) -> list[dict]:
+    """추가 큐에 올리고 입력 순서대로 결과를 준다: {url, yt_id, title, status: added|duplicate|error, …}.
+
+    제목·채널을 주지 않은 새 영상만 유튜브에 묻는다(이미 있는 영상은 묻지 않는다)."""
+    results, todo = [], []
+    for raw in entries:
+        given = raw.get("url") if isinstance(raw, dict) else raw
+        res = {"url": given if isinstance(given, str) else ""}
+        results.append(res)
+        try:
+            v = _inbox_entry(raw)
+        except ValueError as e:
+            res.update(status="error", error=str(e))
+            continue
+        res["yt_id"] = v["yt_id"]
+        dup = db.inbox_duplicate(v["yt_id"])
+        if dup:
+            res.update(status="duplicate", duplicate=dup)
+        else:
+            todo.append((res, v))
+    need = [v for _, v in todo if not (v["title"] and v["channel"])]
+    if need:
+        with ThreadPoolExecutor(4) as ex:
+            for v, meta in zip(need, ex.map(lambda v: _oembed_meta(v["url"]), need)):
+                v["title"] = v["title"] or meta.get("title") or ""
+                v["channel"] = v["channel"] or meta.get("channel") or ""
+    for res, v in todo:
+        if not v["title"]:
+            res.update(status="error", error="영상 정보를 가져올 수 없습니다(비공개·삭제 여부 확인).")
+        elif db.inbox_add(v):
+            res.update(status="added", title=v["title"])
+        else:                       # 한 요청에 같은 영상이 두 번
+            res.update(status="duplicate", duplicate="inbox")
+    return results
 
 
 _QUEUE_CYCLE_SEC = int(os.environ.get("QUEUE_CYCLE_SEC", "600"))  # launchd StartInterval과 같게

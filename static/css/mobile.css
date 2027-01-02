@@ -688,7 +688,7 @@
     .ch-list-shell.chl-shell { border: 0; border-radius: 0; background: transparent; overflow: visible; }
     .ch-list-shell.chl-shell > .m-utility-section-head { padding-left: 0; padding-right: 0; background: transparent; border: 0; }
 
-/* 큐 팝업 [처리 큐] [꺼진 채널 영상] 탭(2026-12-13) — 탭은 설정 팝업과 같은 .set-tabs, 목록 마크업은 common.js YS.offFeed */
+/* 큐 팝업 [처리 큐] [꺼진 채널 영상] [추가 큐] 탭 — 탭은 설정 팝업과 같은 .set-tabs, 목록 마크업은 common.js YS.offFeed·YS.inbox */
 .q-tab-n { display: inline-block; min-width: 18px; margin-left: 5px; padding: 0 5px; border-radius: 999px;
   background: var(--border); color: var(--muted); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
 .set-tab[aria-selected="true"] .q-tab-n { background: var(--text); color: var(--surface); }
@@ -717,4 +717,10 @@
   background: var(--surface); color: var(--text); font: inherit; font-size: var(--fs-sm); font-weight: 600; }
 .of-add:disabled { opacity: .6; }
 .of-state { font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
+.of-memo { margin-top: 3px; font-size: var(--fs-sm); color: var(--text); line-height: 1.45; overflow-wrap: anywhere; }
+.of-note code { font-family: var(--font-mono); }
+.of-ctl { display: flex; align-items: center; gap: 6px; }
+.of-del { width: 32px; height: 32px; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface);
+  color: var(--muted); font: inherit; font-size: var(--fs-lg); cursor: pointer; }
+.of-del:hover { color: #dc2626; border-color: currentColor; }
 .of-empty { padding: 1.4rem .5rem; text-align: center; color: var(--muted); font-size: var(--fs-sm); }
