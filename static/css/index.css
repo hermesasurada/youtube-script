@@ -1602,8 +1602,8 @@ header h1 { font-size: var(--fs-xl); }
 }
 
 /* Queue */
-.queue-panel { max-width: 780px; }
-.queue-modal-body { display: flex; flex-direction: column; gap: 1rem; }
+.queue-panel { max-width: 780px; height: min(88vh, 820px); }   /* 높이 고정 — 탭마다 내용 길이가 달라도 팝업 크기가 변하지 않게 */
+.queue-modal-body { display: flex; flex-direction: column; gap: 1rem; scrollbar-gutter: stable; }
 .q-add-card { flex-shrink: 0; }
 .q-add { margin-bottom: 0; }
 .q-add input,
